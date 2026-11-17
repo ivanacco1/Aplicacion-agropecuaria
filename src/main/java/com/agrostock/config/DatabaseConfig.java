@@ -23,10 +23,9 @@ public class DatabaseConfig {
     public JdbcClient jdbcClient(DataSource dataSource) {
         JdbcClient client = JdbcClient.create(dataSource);
         try {
-            client.sql("PRAGMA foreign_keys = ON;").query().listOfRows();
+            client.sql("PRAGMA foreign_keys = ON;").update();
             client.sql("PRAGMA journal_mode = WAL;").query().listOfRows();
 
-            // Asegurar tablas de las nuevas funcionalidades 4, 5 y 6
             client.sql("""
                 CREATE TABLE IF NOT EXISTS individual_animals (
                     id TEXT PRIMARY KEY,
@@ -42,6 +41,11 @@ public class DatabaseConfig {
                     status TEXT DEFAULT 'activo',
                     rfid_chip TEXT,
                     notes TEXT,
+                    reproductive_status TEXT DEFAULT 'normal',
+                    insemination_date TEXT,
+                    expected_calving_date TEXT,
+                    slaughter_target_date TEXT,
+                    target_weight_kg REAL DEFAULT 420.0,
                     created_at TEXT DEFAULT (datetime('now', 'localtime')),
                     updated_at TEXT DEFAULT (datetime('now', 'localtime'))
                 );
@@ -86,6 +90,13 @@ public class DatabaseConfig {
                     created_at TEXT DEFAULT (datetime('now', 'localtime'))
                 );
             """).update();
+
+            // Migraciones de columnas adicionales si faltan
+            try { client.sql("ALTER TABLE individual_animals ADD COLUMN reproductive_status TEXT DEFAULT 'normal'").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE individual_animals ADD COLUMN insemination_date TEXT").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE individual_animals ADD COLUMN expected_calving_date TEXT").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE individual_animals ADD COLUMN slaughter_target_date TEXT").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE individual_animals ADD COLUMN target_weight_kg REAL DEFAULT 420.0").update(); } catch (Exception ignored) {}
 
         } catch (Exception e) {
             System.err.println("Aviso al configurar SQLite / Esquema: " + e.getMessage());

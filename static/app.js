@@ -15,7 +15,21 @@ let state = {
   healthFilterText: '',
   healthFilterStatus: 'all', // 'all', 'active', 'ready'
   healthSortColumn: null, // 'vacuna', 'lote', 'cantidad', 'aplicado', 'apto_faena', 'cantidad_consumida'
-  healthSortDirection: 'asc' // 'asc' o 'desc'
+  healthSortDirection: 'asc', // 'asc' o 'desc'
+  theme: localStorage.getItem('agrostock_theme') || 'light',
+  animals: [],
+  animalFilterChip: 'todos',
+  animalViewMode: 'cards', // 'cards' o 'table'
+  animalSortColumn: null, // 'tag', 'name', 'weight', 'gdp'
+  animalSortDirection: 'asc',
+  dispatches: [],
+  activeAnimalIdForWeigh: null,
+  currentCardAnimalId: null,
+  selectedAnimalIds: new Set(),
+  dashboardCategoryChart: null,
+  dashboardStockingChart: null,
+  animalWeightChart: null,
+  estanciaSettings: null
 };
 
 // ==================== MOTOR DE AUDIO Y VOZ ====================
@@ -140,6 +154,9 @@ function updateSoundButtonUI() {
 document.addEventListener('DOMContentLoaded', () => {
   initServiceWorker();
   initOnlineListener();
+  initTheme();
+  initKeyboardShortcuts();
+  loadEstanciaSettings();
   initMangaInputListeners();
   updateSoundButtonUI();
   refreshData();
@@ -205,6 +222,21 @@ function switchTab(tabName) {
     updateSoundButtonUI();
   } else if (tabName === 'tratamientos') {
     applyHealthFilters();
+  } else if (tabName === 'caravanas') {
+    loadAnimals();
+  } else if (tabName === 'guias') {
+    initDispatchForm();
+    loadDispatches();
+  } else if (tabName === 'graficos') {
+    if (state.summary) {
+      setTimeout(() => {
+        renderDashboardCharts(state.summary);
+      }, 50);
+    }
+  } else if (tabName === 'croquis') {
+    if (state.summary && state.summary.paddocks) {
+      renderPaddockCroquis(state.summary.paddocks);
+    }
   }
 
   lucide.createIcons();
@@ -242,8 +274,45 @@ async function loadSummary() {
   document.getElementById('kpiTotalHeads').textContent = data.total_heads.toLocaleString();
   document.getElementById('kpiTotalPaddocks').textContent = data.total_paddocks;
   document.getElementById('kpiHectares').textContent = `${data.total_hectares} ha totales`;
-  document.getElementById('kpiStockingRate').textContent = data.stocking_rate;
+  document.getElementById('kpiStockingRate').textContent = (data.ranch_avg_ev_ha !== undefined ? data.ranch_avg_ev_ha.toFixed(2) : data.stocking_rate);
+  const stockingBadgeEl = document.getElementById('kpiStockingBadge');
+  if (stockingBadgeEl) {
+    stockingBadgeEl.textContent = data.ranch_stocking_badge || (data.stocking_rate > 1.25 ? '🔴 Alta Carga' : (data.stocking_rate >= 0.4 ? '🟢 Carga Óptima' : '🟡 Baja Carga'));
+  }
   document.getElementById('kpiCriticalSupplies').textContent = data.critical_supplies.length;
+
+  // Actualizar KPIs de la pestaña Gráficos si están presentes
+  const gTotalHeads = document.getElementById('graficosKpiTotalHeads');
+  const gStocking = document.getElementById('graficosKpiStocking');
+  const gHerdGdp = document.getElementById('graficosKpiHerdGdp');
+  const gPaddocks = document.getElementById('graficosKpiPaddocks');
+  if (gTotalHeads) gTotalHeads.textContent = data.total_heads.toLocaleString();
+  if (gStocking) gStocking.textContent = data.stocking_rate;
+  if (gHerdGdp) gHerdGdp.textContent = data.herd_gdp_text || '+0.51 kg/d';
+  if (gPaddocks) gPaddocks.textContent = data.total_paddocks;
+
+  // Funcionalidad 1: Ganancia Diaria de Peso (GDP) Promedio del Rodeo
+  const herdGdpEl = document.getElementById('kpiHerdGdp');
+  const herdGdpDescEl = document.getElementById('kpiHerdGdpDesc');
+  const caravanasGdpVal = document.getElementById('caravanasHerdGdpVal');
+
+  if (herdGdpEl) herdGdpEl.textContent = data.herd_gdp_text || '+0.51 kg/d';
+  if (caravanasGdpVal) caravanasGdpVal.textContent = data.herd_gdp_text || '+0.51 kg/d';
+  if (herdGdpDescEl) {
+    if (data.herd_avg_gdp >= 0.8) {
+      herdGdpDescEl.textContent = 'Régimen Excelente';
+      herdGdpDescEl.className = 'text-xs text-emerald-800 font-bold bg-emerald-50 px-2 py-1 rounded-lg w-max';
+    } else if (data.herd_avg_gdp >= 0.4) {
+      herdGdpDescEl.textContent = 'Régimen Óptimo';
+      herdGdpDescEl.className = 'text-xs text-teal-800 font-bold bg-teal-50 px-2 py-1 rounded-lg w-max';
+    } else if (data.herd_avg_gdp >= 0) {
+      herdGdpDescEl.textContent = 'Mantenimiento';
+      herdGdpDescEl.className = 'text-xs text-amber-800 font-bold bg-amber-50 px-2 py-1 rounded-lg w-max';
+    } else {
+      herdGdpDescEl.textContent = '⚠️ Alerta Pérdida';
+      herdGdpDescEl.className = 'text-xs text-rose-800 font-bold bg-rose-50 px-2 py-1 rounded-lg w-max';
+    }
+  }
 
   // Alerta de Carencia Sanitaria
   const alertBox = document.getElementById('withdrawalAlertBox');
@@ -268,46 +337,400 @@ async function loadSummary() {
     alertBox.classList.add('hidden');
   }
 
-  // Grilla de Potreros
+  // Funcionalidad 2: Semáforo y Calendario de Tareas Semanales
+  renderCalendarTasks(data.calendar_tasks);
+
+  // Actualizar Barra de Pastoreo Rotativo (Funcionalidad 5)
+  if (data.rotation_summary) {
+    const optEl = document.getElementById('rotationStatOptimo');
+    const alertEl = document.getElementById('rotationStatAlert');
+    const restEl = document.getElementById('rotationStatResting');
+    const recovEl = document.getElementById('rotationStatRecovered');
+    if (optEl) optEl.textContent = Math.max(0, data.rotation_summary.occupied_count - data.rotation_summary.overgrazing_alerts);
+    if (alertEl) alertEl.textContent = data.rotation_summary.overgrazing_alerts;
+    if (restEl) restEl.textContent = data.rotation_summary.resting_count;
+    if (recovEl) recovEl.textContent = data.rotation_summary.recovered_count;
+  }
+
+  // Funcionalidad 4: Renderizar Croquis Visual 2D
+  renderPaddockCroquis(data.paddocks);
+
+  // Grilla tradicional de Potreros (Funcionalidad 5: Carga EV/ha)
   const paddocksGrid = document.getElementById('paddocksGrid');
-  paddocksGrid.innerHTML = data.paddocks.map(p => {
+  if (paddocksGrid) {
+    paddocksGrid.innerHTML = data.paddocks.map(p => {
+      const isOccupied = p.total_heads > 0;
+      const rotationBadgeClass = {
+        'optimo': 'rotation-badge-optimo',
+        'atencion': 'rotation-badge-atencion',
+        'sobrepastoreo': 'rotation-badge-sobrepastoreo',
+        'descanso': 'rotation-badge-descanso',
+        'recuperado': 'rotation-badge-recuperado'
+      }[p.rotation_level] || 'bg-slate-100 text-slate-700';
+
+      const stockingBadgeClass = {
+        'optimo': 'bg-emerald-100 text-emerald-800 font-bold',
+        'baja_carga': 'bg-amber-100 text-amber-800 font-bold',
+        'sobrepastoreo': 'bg-rose-100 text-rose-800 font-black',
+        'descanso': 'bg-slate-100 text-slate-600 font-semibold'
+      }[p.stocking_level] || 'bg-slate-100 text-slate-700';
+
+      return `
+        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between agro-card">
+          <div>
+            <div class="flex justify-between items-start mb-1">
+              <h4 class="font-black text-slate-900 text-base sm:text-lg">${p.name}</h4>
+              <span class="text-xs font-black px-2.5 py-1 rounded-full ${isOccupied ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">
+                ${isOccupied ? 'Ocupado' : 'Libre'}
+              </span>
+            </div>
+            <div class="flex justify-between items-center text-xs font-bold text-slate-500 mb-2">
+              <span>${p.hectares} Hectáreas</span>
+              <span>Biomasa: ${Math.round(p.total_weight_kg || 0).toLocaleString()} kg</span>
+            </div>
+
+            <!-- Badge de Carga EV/ha (Funcionalidad 5) -->
+            <div class="mb-2 p-2 rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-between text-xs">
+              <span class="font-bold text-slate-600">Carga Pastoreo:</span>
+              <span class="text-xs font-black px-2 py-0.5 rounded-lg ${stockingBadgeClass}">
+                ${p.stocking_badge || (p.stocking_ev_ha ? p.stocking_ev_ha + ' EV/ha' : '0.00 EV/ha')}
+              </span>
+            </div>
+
+            <!-- Badge de Rotación y Descanso -->
+            <div class="mb-3">
+              <span class="text-xs font-black px-2.5 py-1 rounded-lg ${rotationBadgeClass} inline-block w-full text-center shadow-xs">
+                ${p.rotation_badge || ''}
+              </span>
+              <p class="text-[11px] text-slate-500 font-medium mt-1 text-center">${p.stocking_desc || p.rotation_desc || ''}</p>
+            </div>
+          </div>
+
+          <div>
+            <div class="border-t-2 border-slate-100 pt-3 flex justify-between items-center">
+              <div>
+                <span class="text-xs font-bold text-slate-500 block uppercase">Hacienda:</span>
+                <span class="text-2xl font-black text-slate-900">${p.total_heads} <span class="text-xs font-bold text-slate-500">cab</span></span>
+              </div>
+              <div class="text-right">
+                <span class="text-xs font-bold text-slate-500 block uppercase">Capacidad:</span>
+                <span class="text-sm font-black text-slate-800">
+                  ${p.total_ev || 0} <span class="text-xs font-normal text-slate-500">EV Totales</span>
+                </span>
+              </div>
+            </div>
+
+            <!-- Botón de Rotación de Hacienda -->
+            <button onclick="openMovePaddockFor('${p.id}')" class="mt-3 w-full py-2 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-900 hover:border-emerald-300 text-slate-700 text-xs font-black rounded-xl border border-slate-200 transition active:scale-95 flex items-center justify-center space-x-1.5">
+              <span>🔄</span>
+              <span>${isOccupied ? 'Mudar / Rotar Hacienda' : 'Ingresar Hacienda Aquí'}</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Categorías
+  const catList = document.getElementById('categoriesList');
+  if (catList) {
+    catList.innerHTML = data.categories.map(c => `
+      <div class="bg-slate-50 p-3 rounded-xl border-2 border-slate-100 text-center">
+        <span class="text-xs font-bold text-slate-600 block truncate">${c.name}</span>
+        <span class="text-2xl font-black text-slate-900">${c.heads}</span>
+      </div>
+    `).join('');
+  }
+
+  // Gráficos Interactivos del Dashboard (Chart.js - Opción 1)
+  renderDashboardCharts(data);
+}
+
+// ==================== OPCIÓN 4: CROQUIS / MAPA VISUAL 2D ====================
+
+function setPaddockViewMode(mode) {
+  state.paddockViewMode = mode;
+  const mapBtn = document.getElementById('btnPaddockViewMap');
+  const gridBtn = document.getElementById('btnPaddockViewGrid');
+  const croquisEl = document.getElementById('paddocksCroquisView');
+  const gridEl = document.getElementById('paddocksGrid');
+
+  if (mode === 'map') {
+    if (mapBtn) {
+      mapBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-white text-emerald-950 shadow-sm';
+    }
+    if (gridBtn) {
+      gridBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-slate-600 hover:text-slate-950';
+    }
+    if (croquisEl) croquisEl.classList.remove('hidden');
+    if (gridEl) gridEl.classList.add('hidden');
+  } else {
+    if (gridBtn) {
+      gridBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-white text-emerald-950 shadow-sm';
+    }
+    if (mapBtn) {
+      mapBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-slate-600 hover:text-slate-950';
+    }
+    if (croquisEl) croquisEl.classList.add('hidden');
+    if (gridEl) gridEl.classList.remove('hidden');
+  }
+}
+
+function renderPaddockCroquis(paddocks) {
+  const container = document.getElementById('paddocksCroquisView');
+  if (!container || !paddocks) return;
+
+  const plotCards = paddocks.map(p => {
     const isOccupied = p.total_heads > 0;
+    const levelClass = {
+      'optimo': 'plot-optimo',
+      'atencion': 'plot-atencion',
+      'sobrepastoreo': 'plot-sobrepastoreo',
+      'descanso': 'plot-descanso',
+      'recuperado': 'plot-recuperado'
+    }[p.rotation_level] || 'bg-white border-slate-300';
+
+    const statusPillClass = {
+      'optimo': 'bg-emerald-600 text-white font-bold',
+      'atencion': 'bg-amber-500 text-slate-950 font-black',
+      'sobrepastoreo': 'bg-rose-600 text-white font-black',
+      'descanso': 'bg-sky-600 text-white font-bold',
+      'recuperado': 'bg-emerald-500 text-slate-950 font-black'
+    }[p.rotation_level] || 'bg-slate-700 text-white';
+
+    const gridCol = p.grid_col || 'auto';
+    const gridRow = p.grid_row || 'auto';
+
     return `
-      <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between">
+      <div class="croquis-plot ${levelClass} p-4 sm:p-5 flex flex-col justify-between shadow-sm cursor-pointer"
+           style="grid-column: ${gridCol}; grid-row: ${gridRow};"
+           onclick="openMovePaddockFor('${p.id}')"
+           title="Haga clic para ver detalles o rotar hacienda en ${p.name}">
+        
+        <!-- Cabecera del Potrero en el Croquis -->
         <div>
-          <div class="flex justify-between items-start mb-1">
-            <h4 class="font-black text-slate-900 text-base sm:text-lg">${p.name}</h4>
-            <span class="text-xs font-black px-2.5 py-1 rounded-full ${isOccupied ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">
-              ${isOccupied ? 'Ocupado' : 'Libre'}
+          <div class="flex justify-between items-start gap-2 mb-2">
+            <div>
+              <div class="flex items-center space-x-1.5">
+                <span class="croquis-tranquera">🚪 TRANQUERA</span>
+                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">División</span>
+              </div>
+              <h4 class="font-black text-slate-900 text-base sm:text-lg leading-tight mt-0.5">${p.name}</h4>
+              <span class="text-xs font-bold text-slate-600">${p.hectares} ha</span>
+            </div>
+            
+            <span class="text-xs px-2.5 py-1 rounded-full ${statusPillClass} shadow-xs whitespace-nowrap">
+              ${p.rotation_badge || (isOccupied ? 'Ocupado' : 'Libre')}
             </span>
           </div>
-          <p class="text-xs font-bold text-slate-500 mb-3">${p.hectares} Hectáreas</p>
+
+          <!-- Pastura y Aguada -->
+          <div class="bg-white/75 backdrop-blur-xs p-2 rounded-xl border border-black/5 space-y-1 mb-3 text-xs">
+            <div class="flex items-center space-x-1.5 text-slate-700 font-semibold truncate" title="${p.forage_type || 'Pastura natural'}">
+              <span>🌾</span>
+              <span class="truncate">${p.forage_type || 'Pastura Natural'}</span>
+            </div>
+            <div class="flex items-center space-x-1.5 text-sky-800 font-bold truncate" title="${p.water_source || 'Aguada'}">
+              <span>💧</span>
+              <span class="truncate">${p.water_source || 'Bebedero'}</span>
+            </div>
+          </div>
         </div>
 
-        <div class="border-t-2 border-slate-100 pt-3 flex justify-between items-center">
-          <div>
-            <span class="text-xs font-bold text-slate-500 block uppercase">Hacienda:</span>
-            <span class="text-2xl font-black text-slate-900">${p.total_heads} <span class="text-xs font-bold text-slate-500">cab</span></span>
-          </div>
-          <div class="text-right">
-            <span class="text-xs font-bold text-slate-500 block uppercase">Carga:</span>
-            <span class="text-sm font-black ${p.stocking_rate > 1.0 ? 'text-amber-700' : 'text-slate-800'}">
-              ${p.stocking_rate} v/ha
-            </span>
-          </div>
+        <!-- Contenido Central: Rodeo / Cabezas -->
+        <div class="border-t-2 border-black/5 pt-3">
+          ${isOccupied ? `
+            <div class="bg-white/90 p-2.5 rounded-xl border border-emerald-400/30 mb-2.5 shadow-xs">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-black text-slate-800 truncate">${p.batch_name || 'Rodeo General'}</span>
+                <span class="text-[11px] font-bold text-slate-500">${p.category_name || ''}</span>
+              </div>
+              <div class="flex justify-between items-baseline mt-1">
+                <span class="text-2xl font-black text-slate-900">${p.total_heads} <span class="text-xs font-bold text-slate-500">cabezas</span></span>
+                <span class="text-xs font-black ${p.stocking_rate > 1.25 ? 'text-rose-800' : 'text-slate-800'}">
+                  ${p.stocking_ev_ha ? p.stocking_ev_ha + ' EV/ha' : p.stocking_rate + ' v/ha'}
+                </span>
+              </div>
+              <div class="flex items-center justify-between text-[11px] font-bold text-slate-600 mt-1.5 pt-1 border-t border-black/5">
+                <span>Biomasa: ${Math.round(p.total_weight_kg || 0).toLocaleString()} kg (${p.total_ev || 0} EV)</span>
+                <span class="px-2 py-0.5 rounded text-[10px] ${p.stocking_level === 'sobrepastoreo' ? 'bg-rose-100 text-rose-800 font-black' : (p.stocking_level === 'optimo' ? 'bg-emerald-100 text-emerald-800 font-bold' : 'bg-amber-100 text-amber-800')}">${p.stocking_badge || ''}</span>
+              </div>
+            </div>
+          ` : `
+            <div class="bg-white/70 p-2.5 rounded-xl border border-slate-200/50 mb-2.5 text-center">
+              <span class="text-xs font-bold text-slate-500 block">🌿 Potrero sin animales</span>
+              <span class="text-xs font-black text-emerald-800 block mt-0.5">${p.rotation_desc || 'En descanso'}</span>
+            </div>
+          `}
+
+          <!-- Botón de Acción Directo en el Croquis -->
+          <button onclick="event.stopPropagation(); openMovePaddockFor('${p.id}')"
+                  class="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-black rounded-xl shadow transition active:scale-95 flex items-center justify-center space-x-1.5">
+            <span>🔄</span>
+            <span>${isOccupied ? 'Mudar / Rotar Hacienda' : 'Ingresar Hacienda Aquí'}</span>
+          </button>
         </div>
       </div>
     `;
   }).join('');
 
-  // Categorías
-  const catList = document.getElementById('categoriesList');
-  catList.innerHTML = data.categories.map(c => `
-    <div class="bg-slate-50 p-3 rounded-xl border-2 border-slate-100 text-center">
-      <span class="text-xs font-bold text-slate-600 block truncate">${c.name}</span>
-      <span class="text-2xl font-black text-slate-900">${c.heads}</span>
+  container.innerHTML = `
+    <div class="croquis-blueprint p-4 sm:p-6 shadow-inner">
+      <!-- Encabezado del Plano / Croquis -->
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4 pb-3 border-b-2 border-slate-300">
+        <div class="flex items-center space-x-3">
+          <div class="bg-slate-900 text-amber-300 p-2 rounded-xl text-xl font-black shadow">
+            🗺️
+          </div>
+          <div>
+            <h3 class="text-base sm:text-lg font-black text-slate-900">Plano General de Potreros • Estancia Santa María</h3>
+            <p class="text-xs text-slate-600 font-medium">Croquis esquemático 2D con aguadas, tipos de pastura y alambrados perimetrales</p>
+          </div>
+        </div>
+        <div class="flex items-center space-x-2 text-xs font-bold bg-white/90 px-3 py-1.5 rounded-xl border border-slate-300 shadow-xs">
+          <span>🧭 Orientación:</span>
+          <span class="text-slate-900 font-black">Norte ⬆️</span>
+        </div>
+      </div>
+
+      <!-- Leyenda Rápida -->
+      <div class="flex flex-wrap items-center gap-2 mb-4 text-[11px] font-black">
+        <span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md border border-emerald-300">🟢 Pastoreo Óptimo (≤ 7d)</span>
+        <span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md border border-amber-300">🟡 Atención (8-14d)</span>
+        <span class="bg-rose-100 text-rose-800 px-2 py-0.5 rounded-md border border-rose-300">🔴 Sobrepastoreo (> 14d)</span>
+        <span class="bg-sky-100 text-sky-800 px-2 py-0.5 rounded-md border border-sky-300">🌱 En Descanso</span>
+        <span class="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-md border border-emerald-400">🌿 Listo / Recuperado</span>
+      </div>
+
+      <!-- Grilla 2D Responsiva del Campo -->
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-3 sm:gap-4 auto-rows-fr">
+        ${plotCards}
+      </div>
     </div>
-  `).join('');
+  `;
+}
+
+// ==================== OPCIÓN 2: CALENDARIO Y SEMÁFORO DE TAREAS ====================
+
+state.calendarFilter = 'all';
+state.calendarTasks = [];
+
+function renderCalendarTasks(tasks) {
+  if (tasks) state.calendarTasks = tasks;
+  const container = document.getElementById('calendarTasksList');
+  if (!container) return;
+
+  const filter = state.calendarFilter || 'all';
+  const filtered = state.calendarTasks.filter(t => {
+    if (filter === 'all') return true;
+    if (filter === 'urgente') return t.urgency === 'urgente';
+    if (filter === 'parto') return t.category === 'parto';
+    if (filter === 'pastoreo') return t.category === 'pastoreo' || t.category === 'potrero_listo';
+    if (filter === 'carencia') return t.category === 'carencia';
+    if (filter === 'faena') return t.category === 'faena';
+    return true;
+  });
+
+  // Contador de tareas urgentes
+  const urgentCount = state.calendarTasks.filter(t => t.urgency === 'urgente').length;
+  const urgentBadge = document.getElementById('calendarUrgentCountBadge');
+  const urgentText = document.getElementById('calendarUrgentCountText');
+  if (urgentText) urgentText.textContent = `${urgentCount} ${urgentCount === 1 ? 'Acción Urgente' : 'Acciones Urgentes'}`;
+  if (urgentBadge) {
+    if (urgentCount === 0) {
+      urgentBadge.className = 'bg-emerald-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow-sm flex items-center space-x-1.5';
+      if (urgentText) urgentText.textContent = 'Todo al Día';
+    } else {
+      urgentBadge.className = 'bg-rose-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow-sm flex items-center space-x-1.5';
+    }
+  }
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <div class="col-span-full py-8 text-center text-slate-500 font-bold space-y-1">
+        <span class="text-3xl">🎉</span>
+        <p class="text-sm text-slate-700 font-black">No hay tareas pendientes en este filtro</p>
+        <p class="text-xs text-slate-400">El rodeo y los potreros se encuentran al día.</p>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = filtered.map(t => {
+    const cardClass = {
+      'urgente': 'task-urgente',
+      'atencion': 'task-atencion',
+      'programado': 'task-programado',
+      'al_dia': 'task-al_dia'
+    }[t.urgency] || 'bg-white';
+
+    const urgencyPill = {
+      'urgente': '<span class="bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase">🚨 Urgente</span>',
+      'atencion': '<span class="bg-amber-500 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full uppercase">🟡 Atención</span>',
+      'programado': '<span class="bg-purple-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase">📅 Programado</span>',
+      'al_dia': '<span class="bg-emerald-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase">🟢 Al Día</span>'
+    }[t.urgency] || '';
+
+    const icon = {
+      'parto': '🤰',
+      'pastoreo': '🌾',
+      'potrero_listo': '🌿',
+      'carencia': '🛡️',
+      'faena': '🔪'
+    }[t.category] || '📌';
+
+    return `
+      <div class="task-card ${cardClass} p-3.5 rounded-2xl border border-slate-200 flex flex-col justify-between">
+        <div>
+          <div class="flex justify-between items-start gap-2 mb-1">
+            <div class="flex items-center space-x-1.5">
+              <span class="text-lg">${icon}</span>
+              <h5 class="font-black text-slate-900 text-sm leading-snug">${t.title}</h5>
+            </div>
+            ${urgencyPill}
+          </div>
+          <p class="text-xs text-slate-600 font-medium pl-6 mb-2">${t.subtitle}</p>
+        </div>
+
+        <div class="pl-6 pt-2 border-t border-black/5 flex justify-between items-center">
+          <span class="text-[11px] font-bold text-slate-500">
+            ${t.date_label ? `Fecha: <strong>${t.date_label}</strong>` : ''}
+          </span>
+          <button onclick="executeCalendarTask('${t.target_tab}', '${t.target_id}', '${t.category}')"
+                  class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-black rounded-xl shadow-xs transition active:scale-95 flex items-center space-x-1">
+            <span>${t.action_label}</span>
+            <span>➔</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function filterCalendarTasks(filter) {
+  state.calendarFilter = filter;
+  document.querySelectorAll('#calendarFilterBar .calendar-pill').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-filter') === filter);
+  });
+  renderCalendarTasks();
+}
+
+function executeCalendarTask(targetTab, targetId, category) {
+  if (targetTab === 'caravanas') {
+    switchTab('caravanas');
+    if (targetId) {
+      setTimeout(() => openAnimalCard(targetId), 250);
+    }
+  } else if (targetTab === 'dashboard' || targetTab === 'croquis') {
+    switchTab('croquis');
+    if (targetId) {
+      setTimeout(() => openMovePaddockFor(targetId), 250);
+    }
+  } else if (targetTab === 'tratamientos') {
+    switchTab('tratamientos');
+  } else if (targetTab === 'guias') {
+    switchTab('guias');
+  }
 }
 
 async function loadBatches() {
@@ -317,7 +740,18 @@ async function loadBatches() {
 
   const tbody = document.getElementById('batchesTableBody');
   if (state.batches.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-slate-400 font-bold">No hay lotes registrados</td></tr>`;
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="5" class="py-10 text-center">
+          <div class="empty-state-box max-w-sm mx-auto">
+            <span class="text-4xl">🐄</span>
+            <h4 class="font-black text-slate-800 text-base mt-2">No hay lotes de hacienda creados</h4>
+            <p class="text-xs text-slate-500 mt-1 mb-3">Comienza creando tu primer lote para asignar cabezas a un potrero.</p>
+            <button onclick="openNewBatchModal()" class="px-4 py-2 bg-emerald-700 text-white font-black text-xs rounded-xl shadow">+ Crear Primer Lote</button>
+          </div>
+        </td>
+      </tr>
+    `;
     return;
   }
 
@@ -332,9 +766,17 @@ async function loadBatches() {
       <td class="py-3.5 px-4 text-slate-700 font-bold">${b.paddock_name}</td>
       <td class="py-3.5 px-4 text-right font-black text-slate-900 text-lg">${b.head_count}</td>
       <td class="py-3.5 px-4 text-center">
-        <button onclick="selectBatchForManga('${b.id}')" class="text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-black px-3.5 py-2 rounded-xl transition shadow-sm">
-          🤠 Contar en Manga
-        </button>
+        <div class="flex items-center justify-center space-x-1.5">
+          <button onclick="selectBatchForManga('${b.id}')" class="text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-black px-3 py-1.5 rounded-xl transition shadow-xs flex items-center gap-1" title="Contar en Manga">
+            <span>🤠 Manga</span>
+          </button>
+          <button onclick="openEditBatchModal('${b.id}')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-2.5 py-1.5 rounded-xl border border-slate-300 transition" title="Editar lote">
+            <span>✏️</span>
+          </button>
+          <button onclick="openDeleteBatchModal('${b.id}')" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold px-2.5 py-1.5 rounded-xl border border-rose-300 transition" title="Eliminar lote">
+            <span>🗑️</span>
+          </button>
+        </div>
       </td>
     </tr>
   `).join('');
@@ -849,6 +1291,52 @@ function openMovePaddockModal() {
   const qty = getSelectedQty();
   document.getElementById('moveQuantityInput').value = qty;
   document.getElementById('movePaddockModal').classList.remove('hidden');
+  updateMovePaddockPreview();
+}
+
+function updateMovePaddockPreview() {
+  const destId = document.getElementById('moveDestinationPaddock')?.value;
+  const qty = parseInt(document.getElementById('moveQuantityInput')?.value) || 0;
+  const previewBox = document.getElementById('movePaddockLoadPreview');
+  const previewTitle = document.getElementById('movePreviewTitle');
+  const previewDesc = document.getElementById('movePreviewDesc');
+  if (!previewBox || !destId) return;
+
+  const destPaddock = (state.paddocks || []).find(p => p.id === destId);
+  const currentBatch = (state.batches || []).find(b => b.id === state.selectedMangaBatchId);
+
+  if (!destPaddock) {
+    previewBox.classList.add('hidden');
+    return;
+  }
+
+  previewBox.classList.remove('hidden');
+  const destHa = destPaddock.hectares || 1;
+  const avgWeight = (currentBatch && currentBatch.average_weight_kg > 0) ? currentBatch.average_weight_kg : 380;
+  const movedWeight = qty * avgWeight;
+  const movedEv = movedWeight / 400.0;
+  const currentDestWeight = destPaddock.total_weight_kg || 0;
+  const newDestWeight = currentDestWeight + movedWeight;
+  const newDestEv = newDestWeight / 400.0;
+  const newDestEvHa = newDestEv / destHa;
+
+  let semaforo = '🟢 Carga Óptima';
+  let semaforoColor = 'text-emerald-800 font-bold';
+  if (newDestEvHa > 1.25) {
+    semaforo = '🔴 Sobrepastoreo Crítico';
+    semaforoColor = 'text-rose-700 font-black';
+  } else if (newDestEvHa < 0.40) {
+    semaforo = '🟡 Carga Baja / Holgada';
+    semaforoColor = 'text-amber-800 font-bold';
+  }
+
+  if (previewTitle) previewTitle.textContent = `Impacto forrajero en ${destPaddock.name} (${destHa} ha):`;
+  if (previewDesc) {
+    previewDesc.innerHTML = `
+      Se trasladarán <strong>${qty} cabezas</strong> (~${Math.round(movedWeight).toLocaleString()} kg = ${movedEv.toFixed(1)} EV).<br>
+      Carga actual: <strong>${(destPaddock.stocking_ev_ha || 0).toFixed(2)} EV/ha</strong> ➔ Carga resultante: <strong class="${semaforoColor}">${newDestEvHa.toFixed(2)} EV/ha (${semaforo})</strong>.
+    `;
+  }
 }
 
 async function confirmMovePaddock() {
@@ -1246,15 +1734,2152 @@ function showToast(msg, type = 'success') {
   const toast = document.getElementById('toast');
   const toastMsg = document.getElementById('toastMsg');
   const toastEmoji = document.getElementById('toastEmoji');
+  if (!toast || !toastMsg) return;
 
   toastMsg.textContent = msg;
-  toastEmoji.textContent = type === 'error' ? '❌' : '✅';
+  const icons = {
+    success: '✅',
+    error: '❌',
+    warning: '⚠️',
+    info: 'ℹ️'
+  };
+  const bgClasses = {
+    success: 'bg-emerald-950 border-emerald-600 text-white',
+    error: 'bg-rose-950 border-rose-600 text-white',
+    warning: 'bg-amber-950 border-amber-600 text-white',
+    info: 'bg-blue-950 border-blue-600 text-white'
+  };
 
-  toast.classList.remove('translate-y-24', 'opacity-0');
-  toast.classList.add('translate-y-0', 'opacity-100');
+  toastEmoji.textContent = icons[type] || '✅';
+  toast.className = `fixed bottom-6 right-6 z-50 px-6 py-4 rounded-2xl shadow-2xl flex items-center space-x-3 transition transform duration-200 border-2 ${bgClasses[type] || bgClasses.success} translate-y-0 opacity-100 pointer-events-auto`;
 
-  setTimeout(() => {
-    toast.classList.remove('translate-y-0', 'opacity-100');
-    toast.classList.add('translate-y-24', 'opacity-0');
-  }, 3200);
+  if (type === 'success') {
+    sounds.playPositiveChime();
+  } else if (type === 'error' || type === 'warning') {
+    sounds.playWarningTone();
+  }
+
+  if (state.toastTimeout) clearTimeout(state.toastTimeout);
+  state.toastTimeout = setTimeout(() => {
+    toast.classList.remove('translate-y-0', 'opacity-100', 'pointer-events-auto');
+    toast.classList.add('translate-y-24', 'opacity-0', 'pointer-events-none');
+  }, 3500);
+}
+
+// Prevención de Doble Clic y Loading Spinner en Botones (Opción 12)
+async function withButtonLoading(btn, asyncFn, loadingText = 'Procesando...') {
+  if (!btn) return await asyncFn();
+  if (btn.disabled) return;
+  const originalHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.classList.add('opacity-75', 'cursor-not-allowed');
+  btn.innerHTML = `
+    <span class="inline-flex items-center justify-center gap-2">
+      <svg class="animate-spin h-4 w-4 text-current" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+      </svg>
+      <span>${loadingText}</span>
+    </span>
+  `;
+  try {
+    return await asyncFn();
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('opacity-75', 'cursor-not-allowed');
+    btn.innerHTML = originalHtml;
+    lucide.createIcons();
+  }
+}
+
+
+// ==================== FUNCIONALIDAD 5: ROTACIÓN RÁPIDA DE POTRERO ====================
+
+function openMovePaddockFor(paddockId) {
+  const batch = state.batches.find(b => b.paddock_id === paddockId);
+  if (batch) {
+    openMovePaddock(batch.id);
+  } else {
+    showToast('Elige qué lote deseas mudar a este potrero', 'success');
+    switchTab('hacienda');
+  }
+}
+
+// ==================== FUNCIONALIDAD 4: CARAVANAS Y TRAZABILIDAD ====================
+
+async function loadAnimals() {
+  try {
+    const res = await fetch('/api/animals');
+    if (!res.ok) return;
+    state.animals = await res.json();
+    populateAnimalCategoryFilter();
+    renderAnimals();
+  } catch (e) {
+    console.error('Error al cargar animales:', e);
+  }
+}
+
+function populateAnimalCategoryFilter() {
+  const select = document.getElementById('animalCategoryFilter');
+  if (!select) return;
+  const currentVal = select.value;
+  select.innerHTML = '<option value="">Todas las categorías</option>' +
+    state.categories.map(c => `<option value="${c.id}" ${c.id === currentVal ? 'selected' : ''}>${c.name}</option>`).join('');
+}
+
+function setAnimalFilterChip(chip) {
+  state.animalFilterChip = chip;
+  const chips = ['todos', 'toro', 'vaca', 'prenada', 'celo', 'lactando', 'faena', 'carencia'];
+  chips.forEach(c => {
+    const el = document.getElementById(`chip-animal-${c}`);
+    if (el) {
+      if (c === chip) {
+        el.className = "px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-black shadow-sm";
+      } else {
+        if (c === 'prenada') el.className = "px-3 py-1.5 rounded-lg bg-purple-100 text-purple-900 hover:bg-purple-200 border border-purple-300";
+        else if (c === 'celo') el.className = "px-3 py-1.5 rounded-lg bg-pink-100 text-pink-900 hover:bg-pink-200 border border-pink-300";
+        else if (c === 'lactando') el.className = "px-3 py-1.5 rounded-lg bg-sky-100 text-sky-900 hover:bg-sky-200 border border-sky-300";
+        else if (c === 'faena') el.className = "px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 hover:bg-amber-200 border border-amber-300";
+        else if (c === 'carencia') el.className = "px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 hover:bg-rose-200 border border-rose-300";
+        else el.className = "px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200";
+      }
+    }
+  });
+  renderAnimals();
+}
+
+function filterAnimals() {
+  renderAnimals();
+}
+
+function renderAnimals() {
+  const grid = document.getElementById('animalsGrid');
+  const countLabel = document.getElementById('animalCountLabel');
+  if (!grid) return;
+
+  const search = (document.getElementById('animalSearchInput')?.value || '').trim().toLowerCase();
+  const catFilter = document.getElementById('animalCategoryFilter')?.value || '';
+  const chip = state.animalFilterChip;
+
+  const filtered = state.animals.filter(a => {
+    const textMatch = !search ||
+      a.tag_number.toLowerCase().includes(search) ||
+      (a.name && a.name.toLowerCase().includes(search)) ||
+      (a.breed && a.breed.toLowerCase().includes(search));
+    if (!textMatch) return false;
+
+    if (catFilter && a.category_id !== catFilter) return false;
+
+    if (chip === 'todos') return true;
+    if (chip === 'carencia') return a.is_under_withdrawal;
+    if (chip === 'toro') return (a.category_name || '').toLowerCase().includes('toro');
+    if (chip === 'vaca') return (a.category_name || '').toLowerCase().includes('vaca');
+    if (chip === 'prenada') return a.reproductive_status === 'prenada';
+    if (chip === 'celo') return a.reproductive_status === 'en_celo';
+    if (chip === 'lactando') return a.reproductive_status === 'lactando';
+    if (chip === 'faena') return Boolean(a.slaughter_target_date);
+    if (chip === 'gdp_alta') return a.gdp_kg_day !== null && a.gdp_kg_day !== undefined && a.gdp_kg_day >= 0.5;
+    if (chip === 'gdp_baja') return a.gdp_kg_day === null || a.gdp_kg_day === undefined || a.gdp_kg_day < 0.5;
+    return true;
+  });
+
+  if (countLabel) {
+    countLabel.textContent = `Mostrando ${filtered.length} de ${state.animals.length} animales`;
+  }
+
+  // Ordenamiento si está seleccionado (Opción 6)
+  if (state.animalSortColumn) {
+    const col = state.animalSortColumn;
+    const dir = state.animalSortDirection === 'desc' ? -1 : 1;
+    filtered.sort((a, b) => {
+      if (col === 'tag') return dir * (a.tag_number || '').localeCompare(b.tag_number || '');
+      if (col === 'name') return dir * (a.name || '').localeCompare(b.name || '');
+      if (col === 'weight') return dir * ((a.weight_kg || 0) - (b.weight_kg || 0));
+      if (col === 'gdp') return dir * ((a.gdp_kg_day || 0) - (b.gdp_kg_day || 0));
+      return 0;
+    });
+  }
+
+  // Guardar visibles para selección masiva
+  state.visibleAnimals = filtered;
+  updateBulkActionsBar();
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `
+      <div class="col-span-full bg-white p-8 rounded-2xl border-2 border-dashed border-slate-300 text-center space-y-3">
+        <span class="text-4xl">🏷️</span>
+        <h4 class="font-black text-slate-700 text-lg">No se encontraron caravanas con ese filtro</h4>
+        <p class="text-xs text-slate-500 font-medium">Prueba con otro filtro o registra una nueva caravana.</p>
+        <button onclick="openNewAnimalModal()" class="px-4 py-2 bg-amber-400 text-slate-950 font-black rounded-xl text-xs shadow">
+          + Registrar Nueva Caravana
+        </button>
+      </div>
+    `;
+    const tableBody = document.getElementById('animalsTableBody');
+    if (tableBody) {
+      tableBody.innerHTML = `<tr><td colspan="10" class="py-8 text-center text-slate-400 font-bold">No se encontraron caravanas con ese filtro</td></tr>`;
+    }
+    return;
+  }
+
+  grid.innerHTML = filtered.map(a => {
+    const isWithdrawal = a.is_under_withdrawal;
+    const isSelected = state.selectedAnimalIds && state.selectedAnimalIds.has(a.id);
+    const genderIcon = a.gender === 'hembra' ? '♀' : '♂';
+    const isFemale = a.gender === 'hembra';
+
+    // Badges reproductivos y de gestación (Funcionalidad 4)
+    let reproBadge = '';
+    if (a.reproductive_status === 'prenada') {
+      const isMaternity = a.is_maternity_alert || (a.days_to_calving !== null && a.days_to_calving <= 25 && a.days_to_calving >= 0);
+      reproBadge = `
+        <div class="${isMaternity ? 'bg-rose-50 border-2 border-rose-400 text-rose-950 animate-pulse' : 'bg-purple-50 text-purple-950 border border-purple-200'} p-2 rounded-xl text-xs font-black space-y-1 my-1.5 shadow-xs">
+          <div class="flex items-center justify-between">
+            <span class="flex items-center space-x-1.5 text-purple-950 font-black">
+              <span>🤰</span>
+              <span>${isMaternity ? '🚨 Maternidad: Parto en ' + a.days_to_calving + 'd' : 'Gestación: Día ' + (a.gestation_days || 0) + ' / 283d'}</span>
+            </span>
+            <span class="text-[10px] bg-purple-200 px-1.5 py-0.2 rounded font-black">${a.gestation_progress_pct || 0}%</span>
+          </div>
+          <div class="w-full bg-purple-200 h-1.5 rounded-full overflow-hidden">
+            <div class="${isMaternity ? 'bg-rose-600' : 'bg-purple-600'} h-full rounded-full" style="width: ${a.gestation_progress_pct || 0}%"></div>
+          </div>
+          <div class="flex justify-between items-center text-[10px] text-purple-800 font-bold">
+            <span>Parto: ${a.expected_calving_date || 'A confirmar'}</span>
+            <span>${a.tacto_badge ? '🩺 ' + a.tacto_badge : ''}</span>
+          </div>
+        </div>
+      `;
+    } else if (a.reproductive_status === 'en_celo') {
+      reproBadge = `
+        <div class="bg-pink-100 text-pink-900 border border-pink-300 p-1.5 rounded-xl text-xs font-black flex items-center space-x-1.5 my-1.5">
+          <span class="text-base">❤️</span>
+          <span>En Celo (Apta para servicio o IA)</span>
+        </div>
+      `;
+    } else if (a.reproductive_status === 'lactando') {
+      reproBadge = `
+        <div class="bg-sky-100 text-sky-900 border border-sky-300 p-1.5 rounded-xl text-xs font-black flex items-center space-x-1.5 my-1.5">
+          <span class="text-base">🍼</span>
+          <span>Lactando / Ternero al pie</span>
+        </div>
+      `;
+    }
+
+    // Badge de faena y proyección de crecimiento (Funcionalidad 6)
+    let slaughterBadge = '';
+    if (a.is_slaughter_ready) {
+      slaughterBadge = `
+        <div class="bg-emerald-100 text-emerald-950 border-2 border-emerald-400 p-2 rounded-xl text-xs font-black flex items-center space-x-1.5 my-1.5 shadow-xs">
+          <span class="text-base">🎉</span>
+          <span class="truncate">¡Listo para Faena! (${a.weight_kg} kg de ${a.target_weight_kg || 420}k)</span>
+        </div>
+      `;
+    } else if (a.slaughter_progress_pct && a.slaughter_progress_pct >= 50) {
+      slaughterBadge = `
+        <div class="bg-amber-50 text-amber-950 border border-amber-300 p-2 rounded-xl text-xs font-bold space-y-1 my-1.5">
+          <div class="flex justify-between items-center text-[11px]">
+            <span class="font-black text-amber-900 flex items-center gap-1">
+              <span>🎯</span>
+              <span>A Faena: ${a.weight_kg} / ${a.target_weight_kg || 420} kg</span>
+            </span>
+            <span class="font-black bg-amber-200 px-1.5 py-0.5 rounded text-[10px]">${a.slaughter_progress_pct}%</span>
+          </div>
+          <div class="w-full bg-amber-200 h-1.5 rounded-full overflow-hidden">
+            <div class="bg-amber-600 h-full rounded-full" style="width: ${a.slaughter_progress_pct}%"></div>
+          </div>
+          <p class="text-[10px] text-amber-800 font-semibold truncate">${a.slaughter_projection_text || ''}</p>
+        </div>
+      `;
+    } else if (a.slaughter_target_date) {
+      slaughterBadge = `
+        <div class="bg-amber-100 text-amber-950 border border-amber-300 p-1.5 rounded-xl text-xs font-bold flex items-center space-x-1.5 my-1.5">
+          <span>🔪</span>
+          <span class="truncate">${a.slaughter_status_text || 'Faena programada: ' + a.slaughter_target_date}</span>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 ${isSelected ? 'border-amber-500 ring-2 ring-amber-400 bg-amber-50/20' : (isWithdrawal ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200')} ear-tag-card flex flex-col justify-between">
+        <div>
+          <!-- Cabecera de Caravana con Checkbox de Selección Múltiple -->
+          <div class="flex justify-between items-center mb-2">
+            <div class="flex items-center space-x-2">
+              <input type="checkbox" onchange="toggleAnimalSelection('${a.id}')" ${isSelected ? 'checked' : ''} class="w-5 h-5 text-amber-600 rounded border-2 border-slate-300 focus:ring-amber-500 cursor-pointer" title="Seleccionar para acción en lote">
+              <div class="ear-tag-badge text-base">
+                <span>🏷️</span>
+                <span>${a.tag_number}</span>
+              </div>
+            </div>
+            <span class="text-xs font-bold px-2 py-0.5 rounded-full ${a.gender === 'hembra' ? 'bg-pink-100 text-pink-800' : 'bg-blue-100 text-blue-800'}">
+              ${genderIcon} ${a.gender === 'hembra' ? 'Hembra' : 'Macho'}
+            </span>
+          </div>
+
+          <h4 class="font-black text-slate-900 text-base leading-tight mt-1">${a.name || 'Sin apodo'}</h4>
+          <p class="text-xs font-bold text-slate-500 mb-1.5">${a.breed} • ${a.category_name || 'Hacienda'}</p>
+
+          <!-- Badges de Estado Reproductivo y Faena -->
+          ${reproBadge}
+          ${slaughterBadge}
+
+          <!-- Ubicación y Potrero -->
+          <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-100 my-1.5 space-y-1 text-xs">
+            <div class="flex justify-between font-semibold text-slate-600">
+              <span>📍 Potrero:</span>
+              <span class="font-bold text-slate-900 truncate ml-1">${a.paddock_name || 'Sin asignar'}</span>
+            </div>
+            <div class="flex justify-between font-semibold text-slate-600">
+              <span>🐄 Rodeo:</span>
+              <span class="font-bold text-slate-900 truncate ml-1">${a.batch_name || 'Sin lote'}</span>
+            </div>
+          </div>
+
+          <!-- Estado Sanitario / Carencia -->
+          <div class="my-1.5">
+            ${isWithdrawal ? `
+              <div class="bg-rose-100/90 border border-rose-300 text-rose-900 p-2 rounded-xl text-xs font-bold flex items-center space-x-1.5">
+                <span class="text-rose-600">⚠️</span>
+                <span>Carencia activa (${a.withdrawal_days_left}d)</span>
+              </div>
+            ` : `
+              <div class="bg-emerald-50 border border-emerald-200 text-emerald-800 p-1.5 rounded-xl text-xs font-bold flex items-center space-x-1.5">
+                <span>🟢</span>
+                <span>Apto Faena / Sano</span>
+              </div>
+            `}
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 mt-2">
+          <!-- Peso Actual y Ganancia Diaria de Peso (GDP - Opción 1) -->
+          <div class="flex justify-between items-end mb-3">
+            <div>
+              <span class="text-[10px] font-bold text-slate-400 uppercase block">Peso Actual:</span>
+              <span class="text-2xl font-black text-slate-900">${a.weight_kg} <span class="text-xs font-bold text-slate-500">kg</span></span>
+            </div>
+            <div class="text-right">
+              <span class="text-[10px] font-bold text-slate-400 uppercase block">Ganancia Diaria:</span>
+              ${a.gdp_kg_day !== null && a.gdp_kg_day !== undefined ? `
+                <span class="inline-flex items-center gap-1 font-black text-xs px-2 py-0.5 rounded-lg ${a.gdp_kg_day >= 0.8 ? 'gdp-badge-excelente' : (a.gdp_kg_day >= 0.4 ? 'gdp-badge-bueno' : (a.gdp_kg_day >= 0 ? 'gdp-badge-mantenimiento' : 'gdp-badge-alerta'))}">
+                  <span>${a.gdp_kg_day >= 0 ? '📈' : '📉'}</span>
+                  <span>${a.gdp_text}</span>
+                </span>
+              ` : `
+                <span class="text-[11px] text-slate-400 font-semibold italic">${a.gdp_text || 'Sin datos'}</span>
+              `}
+            </div>
+          </div>
+
+          <!-- Acciones -->
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="openAnimalCard('${a.id}')" class="py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition active:scale-95 flex items-center justify-center space-x-1">
+              <span>🔍 Ver Ficha</span>
+            </button>
+            <button onclick="openAnimalWeigh('${a.id}')" class="py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow transition active:scale-95 flex items-center justify-center space-x-1">
+              <span>⚖️ Pesar</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Renderizar Vista Tabla Compacta (Opción 6)
+  const tableBody = document.getElementById('animalsTableBody');
+  if (tableBody) {
+    tableBody.innerHTML = filtered.map(a => {
+      const isSelected = state.selectedAnimalIds && state.selectedAnimalIds.has(a.id);
+      const gdpClass = a.gdp_kg_day >= 0.8 ? 'gdp-badge-excelente' : (a.gdp_kg_day >= 0.4 ? 'gdp-badge-bueno' : (a.gdp_kg_day >= 0 ? 'gdp-badge-mantenimiento' : 'gdp-badge-alerta'));
+      const gdpText = a.gdp_kg_day !== null && a.gdp_kg_day !== undefined ? `${a.gdp_kg_day >= 0 ? '+' : ''}${a.gdp_kg_day} kg/d` : '-';
+      
+      let reproText = '<span class="text-slate-500">Normal</span>';
+      if (a.reproductive_status === 'prenada') {
+        const isMat = a.is_maternity_alert || (a.days_to_calving !== null && a.days_to_calving <= 25 && a.days_to_calving >= 0);
+        reproText = `<span class="${isMat ? 'bg-rose-100 text-rose-900 border border-rose-300 font-black' : 'bg-purple-100 text-purple-900 border border-purple-300 font-bold'} px-2 py-0.5 rounded-full text-[11px] block text-center">${isMat ? '🚨 Parto ' + a.days_to_calving + 'd' : '🤰 ' + (a.gestation_progress_pct || 0) + '% (' + (a.gestation_days || 0) + 'd)'}</span>`;
+      } else if (a.reproductive_status === 'en_celo') {
+        reproText = `<span class="bg-pink-100 text-pink-900 border border-pink-300 px-2 py-0.5 rounded-full text-[11px] font-black">❤️ En Celo</span>`;
+      } else if (a.reproductive_status === 'lactando') {
+        reproText = `<span class="bg-sky-100 text-sky-900 border border-sky-300 px-2 py-0.5 rounded-full text-[11px] font-black">🍼 Lactando</span>`;
+      }
+      
+      if (a.is_slaughter_ready) {
+        reproText += ` <span class="bg-emerald-100 text-emerald-950 border border-emerald-400 px-2 py-0.5 rounded-full text-[10px] font-black block mt-0.5">🎉 Listo Faena</span>`;
+      } else if (a.slaughter_progress_pct && a.slaughter_progress_pct >= 50) {
+        reproText += ` <span class="bg-amber-100 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full text-[10px] font-bold block mt-0.5">🎯 Faena ${a.slaughter_progress_pct}%</span>`;
+      } else if (a.slaughter_target_date) {
+        reproText += ` <span class="bg-amber-100 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full text-[10px] font-bold block mt-0.5">🔪 Faena</span>`;
+      }
+
+      return `
+        <tr class="hover:bg-slate-50 transition ${isSelected ? 'bg-amber-50/40' : ''}">
+          <td class="py-3 px-3 text-center">
+            <input type="checkbox" onchange="toggleAnimalSelection('${a.id}')" ${isSelected ? 'checked' : ''} class="w-4 h-4 text-amber-600 rounded cursor-pointer">
+          </td>
+          <td class="py-3 px-3">
+            <div class="ear-tag-badge text-xs"><span>🏷️</span><span>${a.tag_number}</span></div>
+          </td>
+          <td class="py-3 px-3 font-black text-slate-900">${a.name || '<span class="text-slate-400 font-normal italic">Sin apodo</span>'}</td>
+          <td class="py-3 px-3 text-xs font-bold text-slate-700">${a.category_name || '-'}</td>
+          <td class="py-3 px-3 text-xs text-slate-600">${a.breed} (${a.gender === 'hembra' ? '♀ Hembra' : '♂ Macho'})</td>
+          <td class="py-3 px-3 text-right font-black text-slate-900">${a.weight_kg} kg</td>
+          <td class="py-3 px-3 text-center">
+            <span class="text-xs font-black px-2 py-0.5 rounded-lg ${gdpClass}">${gdpText}</span>
+          </td>
+          <td class="py-3 px-3 text-center text-xs font-bold">${reproText}</td>
+          <td class="py-3 px-3 text-xs font-bold text-slate-700">${a.paddock_name || 'Sin potrero'}</td>
+          <td class="py-3 px-3 text-center">
+            <div class="flex items-center justify-center space-x-1.5">
+              <button onclick="openAnimalCard('${a.id}')" class="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg shadow-xs" title="Ver Ficha">🔍 Ficha</button>
+              <button onclick="openAnimalWeigh('${a.id}')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-lg shadow-xs" title="Pesar">⚖️ Pesar</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+}
+
+// Selector de Vista: Tarjetas vs Tabla (Opción 6)
+function setAnimalViewMode(mode) {
+  state.animalViewMode = mode;
+  const cardsBtn = document.getElementById('btnAnimalViewCards');
+  const tableBtn = document.getElementById('btnAnimalViewTable');
+  const grid = document.getElementById('animalsGrid');
+  const table = document.getElementById('animalsTableView');
+
+  if (mode === 'table') {
+    if (cardsBtn) cardsBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-amber-200 hover:text-white';
+    if (tableBtn) tableBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-amber-400 text-slate-950 shadow-sm';
+    if (grid) grid.classList.add('hidden');
+    if (table) table.classList.remove('hidden');
+  } else {
+    if (cardsBtn) cardsBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-amber-400 text-slate-950 shadow-sm';
+    if (tableBtn) tableBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-amber-200 hover:text-white';
+    if (grid) grid.classList.remove('hidden');
+    if (table) table.classList.add('hidden');
+  }
+}
+
+// Ordenamiento de Columnas en Tabla de Caravanas (Opción 6)
+function sortAnimalsTable(col) {
+  if (state.animalSortColumn === col) {
+    state.animalSortDirection = state.animalSortDirection === 'asc' ? 'desc' : 'asc';
+  } else {
+    state.animalSortColumn = col;
+    state.animalSortDirection = 'asc';
+  }
+
+  const label = document.getElementById('activeAnimalSortLabel');
+  if (label) {
+    const colNames = {
+      tag: 'Caravana',
+      name: 'Nombre',
+      weight: 'Peso',
+      gdp: 'Ganancia GDP'
+    };
+    label.textContent = `${colNames[col] || col} (${state.animalSortDirection === 'asc' ? 'Ascendente ⬆' : 'Descendente ⬇'})`;
+  }
+
+  ['tag', 'name', 'weight', 'gdp'].forEach(c => {
+    const icon = document.getElementById(`sortAnimIcon-${c}`);
+    if (icon) {
+      if (c === col) {
+        icon.textContent = state.animalSortDirection === 'asc' ? '▲' : '▼';
+        icon.className = 'text-xs text-amber-600 font-black';
+      } else {
+        icon.textContent = '↕';
+        icon.className = 'text-xs text-slate-400';
+      }
+    }
+  });
+
+  renderAnimals();
+}
+
+// ==================== SELECCIÓN Y ELIMINACIÓN MASIVA ====================
+
+function toggleAnimalSelection(id) {
+  if (!state.selectedAnimalIds) state.selectedAnimalIds = new Set();
+  if (state.selectedAnimalIds.has(id)) {
+    state.selectedAnimalIds.delete(id);
+  } else {
+    state.selectedAnimalIds.add(id);
+  }
+  updateBulkActionsBar();
+  renderAnimals();
+}
+
+function toggleSelectAllAnimals(checked) {
+  if (!state.selectedAnimalIds) state.selectedAnimalIds = new Set();
+  const visible = state.visibleAnimals || state.animals;
+  if (checked) {
+    visible.forEach(a => state.selectedAnimalIds.add(a.id));
+  } else {
+    state.selectedAnimalIds.clear();
+  }
+  updateBulkActionsBar();
+  renderAnimals();
+}
+
+function updateBulkActionsBar() {
+  const count = state.selectedAnimalIds ? state.selectedAnimalIds.size : 0;
+  const badge = document.getElementById('selectedCountBadge');
+  const btn = document.getElementById('btnBulkDelete');
+  const allChk = document.getElementById('selectAllAnimalsChk');
+
+  if (badge) {
+    if (count > 0) {
+      badge.textContent = `${count} seleccionados`;
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+  }
+
+  if (btn) {
+    btn.disabled = count === 0;
+    btn.innerHTML = `<i data-lucide="trash-2" class="w-4 h-4"></i><span>🗑️ Eliminar (${count})</span>`;
+    lucide.createIcons();
+  }
+
+  if (allChk && state.visibleAnimals && state.visibleAnimals.length > 0) {
+    allChk.checked = state.visibleAnimals.every(a => state.selectedAnimalIds.has(a.id));
+  }
+}
+
+function openBulkDeleteModal() {
+  const count = state.selectedAnimalIds ? state.selectedAnimalIds.size : 0;
+  if (count === 0) return;
+
+  const countText = document.getElementById('bulkDeleteCountText');
+  if (countText) countText.textContent = `Se eliminarán ${count} animales seleccionados de la trazabilidad`;
+
+  const preview = document.getElementById('bulkDeleteTagsPreview');
+  if (preview) {
+    const selectedAnimals = state.animals.filter(a => state.selectedAnimalIds.has(a.id));
+    preview.innerHTML = selectedAnimals.map(a => `
+      <span class="bg-slate-100 text-slate-800 px-2 py-0.5 rounded text-xs border border-slate-300">
+        ${a.tag_number} (${a.name || a.category_name || 'Animal'})
+      </span>
+    `).join('');
+  }
+
+  document.getElementById('bulkDeleteModal').classList.remove('hidden');
+}
+
+async function confirmBulkDelete() {
+  const count = state.selectedAnimalIds ? state.selectedAnimalIds.size : 0;
+  if (count === 0) return;
+
+  const deduct = document.getElementById('bulkDeleteDeductStock')?.checked ?? true;
+  const ids = Array.from(state.selectedAnimalIds);
+
+  try {
+    const res = await fetch('/api/animals/bulk-delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        animal_ids: ids,
+        deduct_from_batch: deduct
+      })
+    });
+
+    if (!res.ok) throw new Error();
+    const resData = await res.json();
+
+    state.selectedAnimalIds.clear();
+    closeModal('bulkDeleteModal');
+    sounds.playWarningTone();
+    showToast(`${resData.deleted_count} animales eliminados correctamente`, 'success');
+
+    await Promise.all([refreshData(), loadAnimals()]);
+  } catch {
+    showToast('Error al eliminar los animales seleccionados', 'error');
+  }
+}
+
+// ==================== FICHA DETALLADA Y ESTADOS REPRODUCTIVOS ====================
+
+async function openAnimalCard(idOrTag) {
+  try {
+    const res = await fetch(`/api/animals/${idOrTag}`);
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    state.currentCardAnimalId = data.id;
+
+    document.getElementById('cardAnimalTag').textContent = data.tag_number;
+    document.getElementById('cardAnimalName').textContent = data.name || 'Sin apodo registrado';
+    document.getElementById('cardAnimalBreedGender').textContent = `${data.breed} • ${data.gender === 'hembra' ? 'Hembra' : 'Macho'} • ${data.category_name || ''}`;
+    document.getElementById('cardAnimalCategory').textContent = data.category_name || '-';
+    document.getElementById('cardAnimalWeight').textContent = `${data.weight_kg} kg`;
+    document.getElementById('cardAnimalPaddock').textContent = data.paddock_name || 'Sin potrero';
+    document.getElementById('cardAnimalBatch').textContent = data.batch_name || 'Sin lote';
+
+    // Funcionalidad 1: Ganancia Diaria de Peso (GDP) en Ficha Individual
+    const gdpValEl = document.getElementById('cardAnimalGdp');
+    const gdpBadgeEl = document.getElementById('cardAnimalGdpBadge');
+    if (gdpValEl) {
+      gdpValEl.textContent = data.gdp_text || 'Sin datos';
+      gdpValEl.className = data.gdp_kg_day >= 0 ? "text-base sm:text-lg font-black text-emerald-700" : "text-base sm:text-lg font-black text-rose-700";
+    }
+    if (gdpBadgeEl) {
+      const gdpLevelLabels = {
+        'excelente': '🟢 Excelente (Invernada)',
+        'bueno': '🟢 Buen Aumento',
+        'mantenimiento': '🟡 Mantenimiento',
+        'alerta': '🔴 Pérdida de Peso',
+        'inicial': '⚪ 1er Pesaje'
+      };
+      gdpBadgeEl.textContent = gdpLevelLabels[data.gdp_level] || data.gdp_level || 'Normal';
+    }
+
+    // Banner de Salud
+    const healthBanner = document.getElementById('cardAnimalHealthBanner');
+    if (data.is_under_withdrawal) {
+      healthBanner.className = "p-3.5 rounded-xl border-2 bg-rose-50 border-rose-400 text-rose-900 flex items-start space-x-3";
+      healthBanner.innerHTML = `
+        <span class="text-2xl">🚨</span>
+        <div>
+          <span class="font-black text-sm uppercase block">Hacienda bajo Carencia Sanitaria</span>
+          <p class="text-xs font-medium mt-0.5">
+            Tratado con <strong>${data.withdrawal_medicine}</strong>. No apto para faena hasta el <strong>${data.withdrawal_end_date}</strong> (faltan <strong>${data.withdrawal_days_left} días</strong>).
+          </p>
+        </div>
+      `;
+    } else {
+      healthBanner.className = "p-3.5 rounded-xl border-2 bg-emerald-50 border-emerald-400 text-emerald-900 flex items-center space-x-3";
+      healthBanner.innerHTML = `
+        <span class="text-2xl">🟢</span>
+        <div>
+          <span class="font-black text-sm uppercase block">Apto para Faena y Comercialización</span>
+          <p class="text-xs font-medium mt-0.5">Sin tiempos de espera sanitarios vigentes. Cumplimiento de normas SENASA.</p>
+        </div>
+      `;
+    }
+
+    // Configurar sección editable de Estado Reproductivo y Faena (Funcionalidades 4 y 6)
+    state.currentCardAnimalData = data;
+
+    const reproSelect = document.getElementById('cardEditReproStatus');
+    if (reproSelect) reproSelect.value = data.reproductive_status || 'normal';
+
+    const insInput = document.getElementById('cardEditInseminationDate');
+    if (insInput) insInput.value = data.insemination_date || '';
+
+    const calvingInput = document.getElementById('cardEditCalvingDate');
+    if (calvingInput) calvingInput.value = data.expected_calving_date || '';
+
+    const targetWeightInput = document.getElementById('cardEditTargetWeight');
+    if (targetWeightInput) targetWeightInput.value = data.target_weight_kg || 420;
+
+    const slaughterInput = document.getElementById('cardEditSlaughterDate');
+    if (slaughterInput) slaughterInput.value = data.slaughter_target_date || data.projected_slaughter_date || '';
+
+    updateCardReproUI(data);
+    updateCardSlaughterUI(data);
+
+    // Historial de Pesajes con Variación y GDP
+    const weighBody = document.getElementById('cardAnimalWeighingsBody');
+    const weighEvents = (data.events || []).filter(e => e.event_type === 'pesaje');
+    if (weighEvents.length === 0) {
+      weighBody.innerHTML = `<tr><td colspan="5" class="text-center py-3 text-slate-400 font-bold">No hay pesajes registrados</td></tr>`;
+    } else {
+      weighBody.innerHTML = weighEvents.map(ev => {
+        const gainText = ev.interval_gain_kg !== undefined ? (ev.interval_gain_kg >= 0 ? `+${ev.interval_gain_kg} kg` : `${ev.interval_gain_kg} kg`) : '-';
+        const gainClass = ev.interval_gain_kg > 0 ? 'text-emerald-700 font-bold' : (ev.interval_gain_kg < 0 ? 'text-rose-700 font-bold' : 'text-slate-500');
+        const gdpText = ev.interval_gdp_text || (ev.interval_gdp ? `+${ev.interval_gdp} kg/d` : '-');
+        const gdpClass = ev.interval_gdp >= 0.8 ? 'gdp-badge-excelente' : (ev.interval_gdp >= 0.4 ? 'gdp-badge-bueno' : (ev.interval_gdp >= 0 ? 'gdp-badge-mantenimiento' : 'gdp-badge-alerta'));
+
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-3 font-bold text-slate-700">${ev.event_date}</td>
+            <td class="py-2.5 px-3 font-black text-slate-900 text-base">${ev.weight_kg} kg</td>
+            <td class="py-2.5 px-3 ${gainClass}">${gainText} ${ev.interval_days ? `<span class="text-[11px] text-slate-400 font-normal">(${ev.interval_days}d)</span>` : ''}</td>
+            <td class="py-2.5 px-3">
+              ${ev.interval_gdp_text ? `<span class="text-xs font-black px-2 py-0.5 rounded-full ${gdpClass} inline-block">${gdpText}</span>` : '<span class="text-slate-400 text-xs italic">1er pesaje</span>'}
+            </td>
+            <td class="py-2.5 px-3 text-slate-600 font-medium">${ev.description || ''} <span class="text-slate-400 text-xs">(${ev.operator_name || 'Operario'})</span></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // Historial de Vacunación del Lote
+    const vacBody = document.getElementById('cardAnimalVaccinesBody');
+    if (!data.batch_vaccines || data.batch_vaccines.length === 0) {
+      vacBody.innerHTML = `<tr><td colspan="4" class="text-center py-3 text-slate-400 font-bold">Sin vacunas registradas para el lote</td></tr>`;
+    } else {
+      vacBody.innerHTML = data.batch_vaccines.map(v => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-3 font-bold text-slate-700">${v.application_date}</td>
+          <td class="py-2.5 px-3 font-bold text-slate-900">${v.supply_name}</td>
+          <td class="py-2.5 px-3 font-medium text-slate-600">${v.dose_per_head} ${v.unit_of_measure}/cab</td>
+          <td class="py-2.5 px-3 font-bold text-slate-700">${v.withdrawal_days || 0} días</td>
+        </tr>
+      `).join('');
+    }
+
+    document.getElementById('cardAnimalNotesText').textContent = data.notes || 'Sin observaciones registradas.';
+
+    // Renderizar Curva de Ganancia de Peso (Chart.js - Opción 1)
+    renderAnimalWeightChart(weighEvents, data.gdp_text);
+
+    document.getElementById('animalCardModal').classList.remove('hidden');
+    lucide.createIcons();
+  } catch (e) {
+    showToast('Error al abrir la ficha del animal', 'error');
+  }
+}
+
+function updateCardReproUI(data) {
+  const badge = document.getElementById('cardReproStatusBadge');
+  const status = data.reproductive_status || 'normal';
+
+  if (badge) {
+    if (status === 'prenada') {
+      badge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-purple-600 text-white shadow-xs";
+      badge.textContent = `🤰 Preñada (${data.calving_status_text || 'En gestación'})`;
+    } else if (status === 'en_celo') {
+      badge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-pink-500 text-white shadow-xs";
+      badge.textContent = `❤️ En Celo`;
+    } else if (status === 'lactando') {
+      badge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-sky-600 text-white shadow-xs";
+      badge.textContent = `🍼 Lactando`;
+    } else {
+      badge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-slate-200 text-slate-800";
+      badge.textContent = `Normal / Vacía`;
+    }
+  }
+
+  const widget = document.getElementById('cardGestationalWidget');
+  if (status === 'prenada') {
+    if (widget) widget.classList.remove('hidden');
+
+    const trimEl = document.getElementById('cardGestationalTrimester');
+    if (trimEl) trimEl.textContent = data.gestation_trimester || '1er Tercio de Gestación';
+
+    const labelEl = document.getElementById('cardGestationalProgressLabel');
+    if (labelEl) labelEl.textContent = `Día ${data.gestation_days || 0} de 283 (${data.gestation_progress_pct || 0}%)`;
+
+    const barEl = document.getElementById('cardGestationalProgressBar');
+    if (barEl) barEl.style.width = `${Math.min(100, Math.max(0, data.gestation_progress_pct || 0))}%`;
+
+    const tactoDateEl = document.getElementById('cardTactoDate');
+    if (tactoDateEl) tactoDateEl.textContent = data.tacto_date || '-';
+    const tactoBadgeEl = document.getElementById('cardTactoBadge');
+    if (tactoBadgeEl) tactoBadgeEl.textContent = data.tacto_status || data.tacto_badge || '-';
+
+    const dryingDateEl = document.getElementById('cardDryingDate');
+    if (dryingDateEl) dryingDateEl.textContent = data.drying_date || '-';
+    const dryingBadgeEl = document.getElementById('cardDryingBadge');
+    if (dryingBadgeEl) dryingBadgeEl.textContent = data.drying_status || data.drying_badge || '-';
+
+    const calvingDateEl = document.getElementById('cardCalvingWindowDate');
+    if (calvingDateEl) calvingDateEl.textContent = data.expected_calving_date || '-';
+    const calvingBadgeEl = document.getElementById('cardCalvingWindowBadge');
+    if (calvingBadgeEl) calvingBadgeEl.textContent = data.calving_status_text || '-';
+
+    const matAlert = document.getElementById('cardMaternityAlertBox');
+    if (matAlert) {
+      if (data.is_maternity_alert || (data.days_to_calving !== null && data.days_to_calving <= 25 && data.days_to_calving >= 0)) {
+        matAlert.classList.remove('hidden');
+      } else {
+        matAlert.classList.add('hidden');
+      }
+    }
+  } else {
+    if (widget) widget.classList.add('hidden');
+  }
+
+  onCardEditReproChange();
+  updateCardCalvingCountdown();
+}
+
+function onCardEditReproChange() {
+  const status = document.getElementById('cardEditReproStatus')?.value;
+  const widget = document.getElementById('cardGestationalWidget');
+  if (widget) {
+    if (status === 'prenada') {
+      widget.classList.remove('hidden');
+      calcCardGestational();
+    } else {
+      widget.classList.add('hidden');
+    }
+  }
+}
+
+function calcCardGestational() {
+  const insInput = document.getElementById('cardEditInseminationDate');
+  const calvingInput = document.getElementById('cardEditCalvingDate');
+  if (!insInput || !insInput.value) return;
+
+  const insDate = new Date(insInput.value + 'T00:00:00');
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  // Fecha parto estimada = insDate + 283 días
+  const calvingDate = new Date(insDate);
+  calvingDate.setDate(calvingDate.getDate() + 283);
+  const calvingIso = calvingDate.toISOString().split('T')[0];
+  if (calvingInput) calvingInput.value = calvingIso;
+
+  // Hitos
+  const tactoDate = new Date(insDate);
+  tactoDate.setDate(tactoDate.getDate() + 45);
+  const dryingDate = new Date(insDate);
+  dryingDate.setDate(dryingDate.getDate() + 223);
+
+  const gestationDays = Math.max(0, Math.round((today - insDate) / (1000 * 60 * 60 * 24)));
+  const progressPct = Math.min(100, Math.max(0, Math.round((gestationDays / 283) * 100)));
+
+  const labelEl = document.getElementById('cardGestationalProgressLabel');
+  if (labelEl) labelEl.textContent = `Día ${gestationDays} de 283 (${progressPct}%)`;
+
+  const barEl = document.getElementById('cardGestationalProgressBar');
+  if (barEl) barEl.style.width = `${progressPct}%`;
+
+  const trimEl = document.getElementById('cardGestationalTrimester');
+  if (trimEl) {
+    if (gestationDays <= 94) trimEl.textContent = '1er Tercio (0-94d • Fijación Embrionaria)';
+    else if (gestationDays <= 188) trimEl.textContent = '2do Tercio (95-188d • Crecimiento Estable)';
+    else trimEl.textContent = '3er Tercio (189-283d • Máximo Desarrollo)';
+  }
+
+  const tactoDateEl = document.getElementById('cardTactoDate');
+  if (tactoDateEl) tactoDateEl.textContent = tactoDate.toISOString().split('T')[0];
+
+  const dryingDateEl = document.getElementById('cardDryingDate');
+  if (dryingDateEl) dryingDateEl.textContent = dryingDate.toISOString().split('T')[0];
+
+  const calvingDateEl = document.getElementById('cardCalvingWindowDate');
+  if (calvingDateEl) calvingDateEl.textContent = calvingIso;
+
+  updateCardCalvingCountdown();
+}
+
+function calcCardFromCalving() {
+  const calvingInput = document.getElementById('cardEditCalvingDate');
+  const insInput = document.getElementById('cardEditInseminationDate');
+  if (!calvingInput || !calvingInput.value) return;
+
+  const calvingDate = new Date(calvingInput.value + 'T00:00:00');
+  const insDate = new Date(calvingDate);
+  insDate.setDate(insDate.getDate() - 283);
+  if (insInput) insInput.value = insDate.toISOString().split('T')[0];
+
+  calcCardGestational();
+}
+
+function updateCardCalvingCountdown() {
+  const input = document.getElementById('cardEditCalvingDate');
+  const display = document.getElementById('cardCalvingCountdownDisplay');
+  const calvingWindowBadge = document.getElementById('cardCalvingWindowBadge');
+  const matAlert = document.getElementById('cardMaternityAlertBox');
+  if (!input || !display) return;
+
+  if (!input.value) {
+    display.textContent = 'Sin fecha estimada fijada';
+    if (calvingWindowBadge) calvingWindowBadge.textContent = 'Sin fecha';
+    return;
+  }
+
+  const targetDate = new Date(input.value + 'T00:00:00');
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const diffDays = Math.round((targetDate - today) / (1000 * 60 * 60 * 24));
+  if (diffDays > 0) {
+    display.textContent = `⏳ Faltan ${diffDays} días para que nazca`;
+    display.className = "text-[11px] font-black text-purple-700 block mt-0.5";
+    if (calvingWindowBadge) calvingWindowBadge.textContent = `Faltan ${diffDays}d`;
+    if (matAlert) {
+      if (diffDays <= 25) matAlert.classList.remove('hidden');
+      else matAlert.classList.add('hidden');
+    }
+  } else if (diffDays === 0) {
+    display.textContent = `🚨 ¡Fecha estimada de parto es HOY!`;
+    display.className = "text-[11px] font-black text-rose-600 block mt-0.5";
+    if (calvingWindowBadge) calvingWindowBadge.textContent = `¡Parto HOY!`;
+    if (matAlert) matAlert.classList.remove('hidden');
+  } else {
+    display.textContent = `⚠️ Cumplida hace ${Math.abs(diffDays)} días`;
+    display.className = "text-[11px] font-bold text-slate-500 block mt-0.5";
+    if (calvingWindowBadge) calvingWindowBadge.textContent = `Hace ${Math.abs(diffDays)}d`;
+    if (matAlert) matAlert.classList.add('hidden');
+  }
+}
+
+// ===== FUNCIONALIDAD 6: PROYECTOR DE FAENA =====
+function setCardTargetWeight(kg) {
+  const input = document.getElementById('cardEditTargetWeight');
+  if (input) {
+    input.value = kg;
+    updateCardSlaughterProjection();
+  }
+}
+
+function updateCardSlaughterUI(data) {
+  const currentWeight = data.weight_kg || 0;
+  const targetWeight = data.target_weight_kg || 420;
+
+  const currentVsTarget = document.getElementById('cardCurrentVsTargetWeightText');
+  if (currentVsTarget) currentVsTarget.textContent = `${currentWeight} kg de ${targetWeight} kg`;
+
+  const progressPct = currentWeight > 0 ? Math.min(100, Math.max(0, Math.round((currentWeight / targetWeight) * 100))) : 0;
+  const pctEl = document.getElementById('cardSlaughterProgressPct');
+  if (pctEl) pctEl.textContent = `${progressPct}%`;
+
+  const barEl = document.getElementById('cardSlaughterProgressBar');
+  if (barEl) barEl.style.width = `${progressPct}%`;
+
+  const kgLeft = Math.max(0, targetWeight - currentWeight);
+  const kgLeftEl = document.getElementById('cardSlaughterKgLeft');
+  if (kgLeftEl) kgLeftEl.textContent = `${kgLeft.toFixed(1)} kg`;
+
+  const gdp = data.gdp_kg_day && data.gdp_kg_day > 0.05 ? data.gdp_kg_day : 0.65;
+  const gdpRateEl = document.getElementById('cardSlaughterGdpRate');
+  if (gdpRateEl) gdpRateEl.textContent = data.gdp_text || `+${gdp.toFixed(2)} kg/d`;
+
+  const daysLeft = Math.ceil(kgLeft / gdp);
+  const daysLeftEl = document.getElementById('cardSlaughterDaysLeft');
+  if (daysLeftEl) daysLeftEl.textContent = `~${daysLeft} días`;
+
+  const projDateEl = document.getElementById('cardSlaughterDateProj');
+  if (projDateEl) projDateEl.textContent = data.projected_slaughter_date || '-';
+
+  const readyBox = document.getElementById('cardSlaughterReadyBox');
+  const readyBadge = document.getElementById('cardSlaughterReadyBadge');
+  if (currentWeight >= targetWeight && currentWeight > 0) {
+    if (readyBox) readyBox.classList.remove('hidden');
+    if (readyBadge) {
+      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-emerald-600 text-white shadow-xs";
+      readyBadge.textContent = `🎉 ¡Listo para Faena! (${currentWeight} kg)`;
+    }
+  } else {
+    if (readyBox) readyBox.classList.add('hidden');
+    if (readyBadge) {
+      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-amber-200 text-amber-950 shadow-xs";
+      readyBadge.textContent = `En Engorde (${progressPct}%)`;
+    }
+  }
+
+  // Configurar simulador
+  const simSlider = document.getElementById('cardSimGdpSlider');
+  if (simSlider) {
+    simSlider.value = (data.gdp_kg_day && data.gdp_kg_day > 0.1 ? data.gdp_kg_day : 0.90).toFixed(2);
+    onCardSimGdpChange();
+  }
+
+  updateCardSlaughterCountdown();
+}
+
+function updateCardSlaughterProjection() {
+  const currentWeight = state.currentCardAnimalData ? (state.currentCardAnimalData.weight_kg || 0) : 0;
+  const targetWeight = parseFloat(document.getElementById('cardEditTargetWeight')?.value) || 420;
+  const kgLeft = Math.max(0, targetWeight - currentWeight);
+  const progressPct = currentWeight > 0 ? Math.min(100, Math.max(0, Math.round((currentWeight / targetWeight) * 100))) : 0;
+
+  const currentVsTarget = document.getElementById('cardCurrentVsTargetWeightText');
+  if (currentVsTarget) currentVsTarget.textContent = `${currentWeight} kg de ${targetWeight} kg`;
+
+  const pctEl = document.getElementById('cardSlaughterProgressPct');
+  if (pctEl) pctEl.textContent = `${progressPct}%`;
+
+  const barEl = document.getElementById('cardSlaughterProgressBar');
+  if (barEl) barEl.style.width = `${progressPct}%`;
+
+  const kgLeftEl = document.getElementById('cardSlaughterKgLeft');
+  if (kgLeftEl) kgLeftEl.textContent = `${kgLeft.toFixed(1)} kg`;
+
+  const gdp = state.currentCardAnimalData && state.currentCardAnimalData.gdp_kg_day > 0.05 ? state.currentCardAnimalData.gdp_kg_day : 0.65;
+  const daysLeft = Math.ceil(kgLeft / gdp);
+  const daysLeftEl = document.getElementById('cardSlaughterDaysLeft');
+  if (daysLeftEl) daysLeftEl.textContent = `~${daysLeft} días`;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const projDate = new Date(today);
+  projDate.setDate(projDate.getDate() + daysLeft);
+  const projIso = projDate.toISOString().split('T')[0];
+
+  const projDateEl = document.getElementById('cardSlaughterDateProj');
+  if (projDateEl) projDateEl.textContent = projIso;
+
+  const slaughterInput = document.getElementById('cardEditSlaughterDate');
+  if (slaughterInput && !slaughterInput.value) {
+    slaughterInput.value = projIso;
+  }
+
+  const readyBox = document.getElementById('cardSlaughterReadyBox');
+  const readyBadge = document.getElementById('cardSlaughterReadyBadge');
+  if (currentWeight >= targetWeight && currentWeight > 0) {
+    if (readyBox) readyBox.classList.remove('hidden');
+    if (readyBadge) {
+      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-emerald-600 text-white shadow-xs";
+      readyBadge.textContent = `🎉 ¡Listo para Faena! (${currentWeight} kg)`;
+    }
+  } else {
+    if (readyBox) readyBox.classList.add('hidden');
+    if (readyBadge) {
+      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-amber-200 text-amber-950 shadow-xs";
+      readyBadge.textContent = `En Engorde (${progressPct}%)`;
+    }
+  }
+
+  onCardSimGdpChange();
+  updateCardSlaughterCountdown();
+}
+
+function onCardSimGdpChange() {
+  const slider = document.getElementById('cardSimGdpSlider');
+  const display = document.getElementById('cardSimGdpDisplay');
+  const resultText = document.getElementById('cardSimResultText');
+  if (!slider || !display) return;
+
+  const simGdp = parseFloat(slider.value) || 0.85;
+  display.textContent = `+${simGdp.toFixed(2)} kg/día`;
+
+  const currentWeight = state.currentCardAnimalData ? (state.currentCardAnimalData.weight_kg || 0) : 0;
+  const targetWeight = parseFloat(document.getElementById('cardEditTargetWeight')?.value) || 420;
+  const kgLeft = Math.max(0, targetWeight - currentWeight);
+
+  if (kgLeft <= 0) {
+    if (resultText) resultText.textContent = 'El animal ya completó el peso objetivo de faena.';
+    return;
+  }
+
+  const baseGdp = state.currentCardAnimalData && state.currentCardAnimalData.gdp_kg_day > 0.05 ? state.currentCardAnimalData.gdp_kg_day : 0.65;
+  const baseDays = Math.ceil(kgLeft / baseGdp);
+  const simDays = Math.ceil(kgLeft / simGdp);
+  const diffDays = baseDays - simDays;
+
+  if (resultText) {
+    if (diffDays > 0) {
+      resultText.innerHTML = `Con suplementación a <strong>+${simGdp.toFixed(2)} kg/d</strong>, alcanzará el peso en <strong>${simDays} días</strong> (<span class="text-emerald-700 font-bold">${diffDays} días antes</span>).`;
+    } else if (diffDays < 0) {
+      resultText.innerHTML = `A <strong>+${simGdp.toFixed(2)} kg/d</strong> tardará <strong>${simDays} días</strong> (<span class="text-rose-700 font-bold">${Math.abs(diffDays)} días más</span>).`;
+    } else {
+      resultText.innerHTML = `Ritmo actual proyectado: <strong>${simDays} días</strong> para completar <strong>${kgLeft.toFixed(1)} kg</strong>.`;
+    }
+  }
+}
+
+function updateCardSlaughterCountdown() {
+  const input = document.getElementById('cardEditSlaughterDate');
+  const display = document.getElementById('cardSlaughterCountdownDisplay');
+  if (!input || !display) return;
+
+  if (!input.value) {
+    display.textContent = 'Sin fecha fijada';
+    return;
+  }
+
+  const targetDate = new Date(input.value + 'T00:00:00');
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const diffDays = Math.round((targetDate - today) / (1000 * 60 * 60 * 24));
+  if (diffDays > 0) {
+    display.textContent = `🔪 Faena en ${diffDays} días (${input.value})`;
+    display.className = "text-[11px] font-black text-amber-800 block mt-0.5";
+  } else if (diffDays === 0) {
+    display.textContent = `🔪 ¡Fecha de faena es HOY!`;
+    display.className = "text-[11px] font-black text-rose-600 block mt-0.5";
+  } else {
+    display.textContent = `Fecha cumplida hace ${Math.abs(diffDays)} días`;
+    display.className = "text-[11px] font-bold text-slate-500 block mt-0.5";
+  }
+}
+
+async function saveCardAnimalReproStatus() {
+  if (!state.currentCardAnimalId) return;
+
+  const repro = document.getElementById('cardEditReproStatus').value;
+  const insDate = document.getElementById('cardEditInseminationDate')?.value || null;
+  const calvingDate = document.getElementById('cardEditCalvingDate')?.value || null;
+  const targetWeight = parseFloat(document.getElementById('cardEditTargetWeight')?.value) || 420;
+  const slaughterDate = document.getElementById('cardEditSlaughterDate')?.value || null;
+
+  try {
+    const res = await fetch(`/api/animals/${state.currentCardAnimalId}/status`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        reproductive_status: repro,
+        insemination_date: insDate,
+        expected_calving_date: calvingDate,
+        slaughter_target_date: slaughterDate,
+        target_weight_kg: targetWeight
+      })
+    });
+
+    if (!res.ok) throw new Error();
+    sounds.playPositiveChime();
+    showToast('Estado reproductivo, gestación y faena guardados', 'success');
+
+    await loadAnimals();
+    await openAnimalCard(state.currentCardAnimalId);
+  } catch {
+    showToast('Error al actualizar el estado reproductivo y faena', 'error');
+  }
+}
+
+// ===== FUNCIONALIDAD 4 Y 6 EN MODAL NUEVA CARAVANA =====
+function onNewAnimalReproChange() {
+  const status = document.getElementById('newAnimalReproStatus')?.value;
+  const insBox = document.getElementById('newAnimalInseminationBox');
+  const calvingBox = document.getElementById('newAnimalCalvingBox');
+
+  if (status === 'prenada' || status === 'en_celo') {
+    if (insBox) insBox.classList.remove('hidden');
+    if (calvingBox) calvingBox.classList.remove('hidden');
+    calcNewAnimalGestational();
+  } else {
+    if (insBox) insBox.classList.add('hidden');
+    if (calvingBox) calvingBox.classList.add('hidden');
+  }
+}
+
+function calcNewAnimalGestational() {
+  const insInput = document.getElementById('newAnimalInseminationDate');
+  const calvingInput = document.getElementById('newAnimalCalvingDate');
+  if (!insInput || !insInput.value) return;
+
+  const insDate = new Date(insInput.value + 'T00:00:00');
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const calvingDate = new Date(insDate);
+  calvingDate.setDate(calvingDate.getDate() + 283);
+  const calvingIso = calvingDate.toISOString().split('T')[0];
+  if (calvingInput) calvingInput.value = calvingIso;
+
+  const gestationDays = Math.max(0, Math.round((today - insDate) / (1000 * 60 * 60 * 24)));
+  const progressPct = Math.min(100, Math.max(0, Math.round((gestationDays / 283) * 100)));
+
+  const textEl = document.getElementById('newAnimalGestationDaysText');
+  if (textEl) textEl.textContent = `Días de Gestación: ${gestationDays} / 283d (${progressPct}%)`;
+
+  const barEl = document.getElementById('newAnimalGestationBar');
+  if (barEl) barEl.style.width = `${progressPct}%`;
+
+  const tactoDate = new Date(insDate);
+  tactoDate.setDate(tactoDate.getDate() + 45);
+  const tactoEl = document.getElementById('newAnimalTactoPreview');
+  if (tactoEl) tactoEl.textContent = tactoDate.toISOString().split('T')[0];
+
+  const dryingDate = new Date(insDate);
+  dryingDate.setDate(dryingDate.getDate() + 223);
+  const dryingEl = document.getElementById('newAnimalDryingPreview');
+  if (dryingEl) dryingEl.textContent = dryingDate.toISOString().split('T')[0];
+}
+
+function calcNewAnimalFromCalving() {
+  const calvingInput = document.getElementById('newAnimalCalvingDate');
+  const insInput = document.getElementById('newAnimalInseminationDate');
+  if (!calvingInput || !calvingInput.value) return;
+
+  const calvingDate = new Date(calvingInput.value + 'T00:00:00');
+  const insDate = new Date(calvingDate);
+  insDate.setDate(insDate.getDate() - 283);
+  if (insInput) insInput.value = insDate.toISOString().split('T')[0];
+
+  calcNewAnimalGestational();
+}
+
+function setNewAnimalTargetWeight(kg) {
+  const input = document.getElementById('newAnimalTargetWeight');
+  if (input) {
+    input.value = kg;
+    calcNewAnimalSlaughterProjection();
+  }
+}
+
+function calcNewAnimalSlaughterProjection() {
+  const weight = parseFloat(document.getElementById('newAnimalWeight')?.value) || 0;
+  const targetWeight = parseFloat(document.getElementById('newAnimalTargetWeight')?.value) || 420;
+  const previewText = document.getElementById('newAnimalSlaughterPreviewText');
+  const slaughterInput = document.getElementById('newAnimalSlaughterDate');
+
+  if (weight <= 0) {
+    if (previewText) previewText.textContent = 'Ingresa el peso actual para calcular la fecha de llegada a faena.';
+    return;
+  }
+
+  const kgLeft = Math.max(0, targetWeight - weight);
+  if (kgLeft === 0) {
+    if (previewText) previewText.innerHTML = `🎉 <strong>¡Peso alcanzado!</strong> Este animal ya supera el objetivo de ${targetWeight} kg.`;
+    if (slaughterInput) slaughterInput.value = new Date().toISOString().split('T')[0];
+    return;
+  }
+
+  const gdp = 0.65; // Estándar de engorde
+  const daysLeft = Math.ceil(kgLeft / gdp);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const projDate = new Date(today);
+  projDate.setDate(projDate.getDate() + daysLeft);
+  const projIso = projDate.toISOString().split('T')[0];
+
+  if (previewText) {
+    previewText.innerHTML = `Faltan <strong>${kgLeft.toFixed(1)} kg</strong>. Al ritmo promedio (+0.65 kg/d) alcanzará <strong>${targetWeight} kg</strong> en <strong>~${daysLeft} días</strong> (${projIso}).`;
+  }
+  if (slaughterInput && !slaughterInput.value) {
+    slaughterInput.value = projIso;
+  }
+}
+
+function openAnimalWeighFromCard() {
+  if (state.currentCardAnimalId) {
+    closeModal('animalCardModal');
+    openAnimalWeigh(state.currentCardAnimalId);
+  }
+}
+
+function openAnimalWeigh(idOrTag) {
+  const animal = state.animals.find(a => a.id === idOrTag || a.tag_number === idOrTag);
+  if (!animal) return;
+  state.activeAnimalIdForWeigh = animal.id;
+  state.currentWeighPrevWeight = animal.weight_kg || 0;
+
+  const notice = document.getElementById('weighAnimalTagNotice');
+  if (notice) notice.textContent = `Caravana: ${animal.tag_number} (${animal.name || animal.breed}) • Último peso: ${animal.weight_kg} kg`;
+
+  const input = document.getElementById('weighInputKg');
+  if (input) {
+    input.value = animal.weight_kg || '';
+    setTimeout(() => input.focus(), 150);
+  }
+
+  const preview = document.getElementById('weighLivePreview');
+  if (preview) preview.classList.add('hidden');
+
+  document.getElementById('animalWeighModal').classList.remove('hidden');
+}
+
+function onWeighInputChange() {
+  const preview = document.getElementById('weighLivePreview');
+  const input = document.getElementById('weighInputKg');
+  if (!preview || !input) return;
+
+  const newW = parseFloat(input.value);
+  const prevW = state.currentWeighPrevWeight || 0;
+  if (!newW || newW <= 0 || !prevW) {
+    preview.classList.add('hidden');
+    return;
+  }
+
+  const diff = Math.round((newW - prevW) * 10.0) / 10.0;
+  // Usar 30 días de intervalo estándar para proyección inmediata si no hay fecha exacta
+  const days = 30;
+  const estGdp = Math.round((diff / days) * 100.0) / 100.0;
+
+  preview.classList.remove('hidden');
+  const diffEl = document.getElementById('weighPreviewDiff');
+  const gdpEl = document.getElementById('weighPreviewGdp');
+  const descEl = document.getElementById('weighPreviewDesc');
+  const levelBadge = document.getElementById('weighPreviewGdpLevel');
+
+  if (diffEl) {
+    diffEl.textContent = (diff >= 0 ? `+${diff}` : `${diff}`) + ' kg';
+    diffEl.className = diff >= 0 ? "text-sm font-black text-emerald-800" : "text-sm font-black text-rose-800";
+  }
+  if (gdpEl) {
+    gdpEl.textContent = (estGdp >= 0 ? `+${estGdp}` : `${estGdp}`) + ' kg/día aprox.';
+  }
+  if (descEl) {
+    descEl.textContent = `Último peso registrado: ${prevW} kg • Variación estimada en manga`;
+  }
+  if (levelBadge) {
+    if (diff > 15) {
+      levelBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-900 uppercase';
+      levelBadge.textContent = '¡Excelente Ganancia!';
+    } else if (diff >= 0) {
+      levelBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-200 text-teal-900 uppercase';
+      levelBadge.textContent = 'Aumento Normal';
+    } else {
+      levelBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-200 text-rose-900 uppercase';
+      levelBadge.textContent = '⚠️ Pérdida de Peso';
+    }
+  }
+}
+
+async function submitAnimalWeighing() {
+  if (!state.activeAnimalIdForWeigh) return;
+  const weight = parseFloat(document.getElementById('weighInputKg').value);
+  if (!weight || weight <= 0) {
+    showToast('Ingresa un peso válido en kg', 'error');
+    return;
+  }
+
+  const op = document.getElementById('weighOperator').value.trim();
+  const notes = document.getElementById('weighNotes').value.trim();
+
+  try {
+    const res = await fetch(`/api/animals/${state.activeAnimalIdForWeigh}/weigh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        weight_kg: weight,
+        operator_name: op || 'Operario de Manga',
+        notes: notes || 'Pesaje registrado en control'
+      })
+    });
+
+    if (!res.ok) throw new Error();
+    const respData = await res.json();
+    closeModal('animalWeighModal');
+    sounds.playPositiveChime();
+
+    if (respData.new_gdp_text) {
+      sounds.speak(`Pesaje registrado: ${weight} kilos. Ganancia diaria de ${respData.new_gdp_kg_day} kilos por día.`);
+      showToast(`Pesaje de ${weight} kg registrado • GDP: ${respData.new_gdp_text}`, 'success');
+    } else {
+      sounds.speak(`Pesaje registrado: ${weight} kilos`);
+      showToast(`Pesaje de ${weight} kg registrado`, 'success');
+    }
+
+    await loadAnimals();
+    await loadSummary();
+  } catch {
+    showToast('Error al registrar el pesaje', 'error');
+  }
+}
+
+function openNewAnimalModal() {
+  const catSel = document.getElementById('newAnimalCategory');
+  if (catSel) {
+    catSel.innerHTML = state.categories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  }
+
+  const batchSel = document.getElementById('newAnimalBatch');
+  if (batchSel) {
+    batchSel.innerHTML = state.batches.map(b => `<option value="${b.id}">${b.name} (${b.paddock_name})</option>`).join('');
+  }
+
+  document.getElementById('newAnimalTag').value = '';
+  document.getElementById('newAnimalName').value = '';
+  document.getElementById('newAnimalWeight').value = '';
+  document.getElementById('newAnimalRfid').value = '';
+  document.getElementById('newAnimalNotes').value = '';
+  document.getElementById('newAnimalReproStatus').value = 'normal';
+  document.getElementById('newAnimalCalvingDate').value = '';
+  document.getElementById('newAnimalSlaughterDate').value = '';
+  onNewAnimalReproChange();
+
+  document.getElementById('newAnimalModal').classList.remove('hidden');
+}
+
+async function submitNewAnimal() {
+  const tag = document.getElementById('newAnimalTag').value.trim();
+  if (!tag) {
+    showToast('El número de caravana es obligatorio', 'error');
+    return;
+  }
+
+  const catId = document.getElementById('newAnimalCategory').value;
+  const breed = document.getElementById('newAnimalBreed').value;
+  const gender = document.getElementById('newAnimalGender').value;
+  const batchId = document.getElementById('newAnimalBatch').value;
+  const name = document.getElementById('newAnimalName').value.trim();
+  const weight = parseFloat(document.getElementById('newAnimalWeight').value) || 0;
+  const rfid = document.getElementById('newAnimalRfid').value.trim();
+  const notes = document.getElementById('newAnimalNotes').value.trim();
+  const repro = document.getElementById('newAnimalReproStatus').value;
+  const insDate = document.getElementById('newAnimalInseminationDate')?.value || null;
+  const calvingDate = document.getElementById('newAnimalCalvingDate')?.value || null;
+  const targetWeight = parseFloat(document.getElementById('newAnimalTargetWeight')?.value) || 420;
+  const slaughterDate = document.getElementById('newAnimalSlaughterDate')?.value || null;
+
+  try {
+    const res = await fetch('/api/animals', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tag_number: tag,
+        name: name || null,
+        category_id: catId,
+        breed: breed,
+        gender: gender,
+        batch_id: batchId,
+        weight_kg: weight,
+        rfid_chip: rfid || null,
+        notes: notes || null,
+        reproductive_status: repro,
+        insemination_date: insDate,
+        expected_calving_date: calvingDate,
+        slaughter_target_date: slaughterDate,
+        target_weight_kg: targetWeight
+      })
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message || 'Error al guardar');
+    }
+
+    closeModal('newAnimalModal');
+    sounds.playPositiveChime();
+    showToast(`Caravana ${tag.toUpperCase()} registrada con éxito`, 'success');
+    await loadAnimals();
+  } catch (e) {
+    showToast(e.message || 'Error al registrar la caravana', 'error');
+  }
+}
+
+// ==================== FUNCIONALIDAD 6: GUÍAS DE CARGA Y REMITOS ====================
+
+async function loadDispatches() {
+  try {
+    const res = await fetch('/api/dispatches');
+    if (!res.ok) return;
+    state.dispatches = await res.json();
+    renderDispatches();
+  } catch (e) {
+    console.error('Error al cargar guías:', e);
+  }
+}
+
+function renderDispatches() {
+  const tbody = document.getElementById('dispatchesTableBody');
+  if (!tbody) return;
+
+  if (state.dispatches.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" class="text-center py-6 text-slate-400 font-bold">No se han emitido guías de carga aún</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = state.dispatches.map(d => {
+    const isWithdrawal = d.has_active_withdrawal === 1;
+
+    return `
+      <tr class="hover:bg-slate-50 transition">
+        <td class="py-3 px-4 font-mono font-black text-slate-900">${d.dispatch_number}</td>
+        <td class="py-3 px-4 font-semibold text-slate-600 text-xs">${d.dispatch_date}</td>
+        <td class="py-3 px-4">
+          <span class="font-bold text-slate-900 block">${d.destination_name}</span>
+          <span class="text-xs text-slate-400 font-semibold">${d.destination_locality || d.destination_type}</span>
+        </td>
+        <td class="py-3 px-4">
+          <span class="font-bold text-slate-800 block">${d.driver_name}</span>
+          <span class="font-mono text-xs font-black text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">${d.truck_plate}</span>
+        </td>
+        <td class="py-3 px-4 text-center font-black text-slate-900 text-base">${d.head_count} <span class="text-xs font-normal text-slate-500">cab</span></td>
+        <td class="py-3 px-4 text-center font-bold text-slate-700">${d.total_weight_kg ? d.total_weight_kg.toLocaleString() + ' kg' : '-'}</td>
+        <td class="py-3 px-4 text-center">
+          ${isWithdrawal ? `
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-black bg-rose-100 text-rose-800 border border-rose-300">
+              ⚠️ En Carencia
+            </span>
+          ` : `
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+              🟢 Apto Faena
+            </span>
+          `}
+        </td>
+        <td class="py-3 px-4 text-right">
+          <button onclick="viewDispatchReceipt('${d.id}')" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow transition active:scale-95 flex items-center space-x-1 ml-auto">
+            <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+            <span>Ver Remito</span>
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+  lucide.createIcons();
+}
+
+function initDispatchForm() {
+  const sel = document.getElementById('dispatchBatchSelect');
+  if (!sel) return;
+  sel.innerHTML = state.batches.map(b => `<option value="${b.id}">${b.name} (${b.head_count} cab en ${b.paddock_name})</option>`).join('');
+  onDispatchBatchChange();
+}
+
+async function onDispatchBatchChange() {
+  const sel = document.getElementById('dispatchBatchSelect');
+  if (!sel) return;
+  const batchId = sel.value;
+  const batch = state.batches.find(b => b.id === batchId);
+
+  const paddockEl = document.getElementById('dispatchOriginPaddock');
+  const stockEl = document.getElementById('dispatchBatchStock');
+  const avgInput = document.getElementById('dispatchAvgWeight');
+  const noticeEl = document.getElementById('dispatchWithdrawalNotice');
+
+  if (batch) {
+    if (paddockEl) paddockEl.textContent = `📍 Potrero: ${batch.paddock_name}`;
+    if (stockEl) stockEl.textContent = `🐄 Stock Disponible: ${batch.head_count} cabezas`;
+    if (avgInput && (!avgInput.value || avgInput.value === '0')) {
+      avgInput.value = batch.average_weight_kg || 450;
+    }
+  }
+
+  if (batchId && noticeEl) {
+    try {
+      const res = await fetch(`/api/dispatches/check-withdrawal/${batchId}`);
+      if (res.ok) {
+        const check = await res.json();
+        if (check.has_active_withdrawal) {
+          noticeEl.className = "p-4 rounded-xl border-2 bg-rose-50 border-rose-500 text-rose-950 flex items-start space-x-3";
+          noticeEl.innerHTML = `
+            <span class="text-3xl text-rose-600">🚨</span>
+            <div>
+              <span class="font-black text-sm uppercase block text-rose-900 tracking-wider">¡ALERTA SANITARIA! Hacienda bajo tiempo de carencia</span>
+              <p class="text-xs text-rose-800 font-semibold mt-1">
+                ${check.warning_message}
+              </p>
+              <span class="inline-block mt-2 text-[11px] font-black bg-rose-600 text-white px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                Rechazo automático en Frigorífico / Faena
+              </span>
+            </div>
+          `;
+          noticeEl.classList.remove('hidden');
+        } else {
+          noticeEl.className = "p-3 rounded-xl border-2 bg-emerald-50 border-emerald-400 text-emerald-950 flex items-center space-x-2";
+          noticeEl.innerHTML = `
+            <span class="text-xl">✅</span>
+            <span class="text-xs font-bold text-emerald-900">Hacienda apta para traslado y faena. Sin carencias farmacológicas vigentes.</span>
+          `;
+          noticeEl.classList.remove('hidden');
+        }
+      }
+    } catch (e) {
+      noticeEl.classList.add('hidden');
+    }
+  }
+
+  updateDispatchTotalWeight();
+}
+
+function onDispatchDestTypeChange() {
+  const destType = document.getElementById('dispatchDestType').value;
+  const nameInput = document.getElementById('dispatchDestName');
+  if (nameInput && !nameInput.value) {
+    if (destType === 'frigorifico') nameInput.placeholder = 'Ej: Frigorífico Rioplatense';
+    else if (destType === 'remate_feria') nameInput.placeholder = 'Ej: Sociedad Rural / Mercado Ganadero';
+    else if (destType === 'otro_campo') nameInput.placeholder = 'Ej: Establecimiento La Fortuna';
+  }
+}
+
+function updateDispatchTotalWeight() {
+  const heads = parseInt(document.getElementById('dispatchHeadCount')?.value) || 0;
+  const avg = parseFloat(document.getElementById('dispatchAvgWeight')?.value) || 0;
+  const total = Math.round(heads * avg);
+  const display = document.getElementById('dispatchTotalWeightDisplay');
+  if (display) {
+    display.textContent = total.toLocaleString() + ' kg';
+  }
+}
+
+function setDispatchAllStock() {
+  const sel = document.getElementById('dispatchBatchSelect');
+  if (!sel) return;
+  const batch = state.batches.find(b => b.id === sel.value);
+  if (batch) {
+    const headInput = document.getElementById('dispatchHeadCount');
+    if (headInput) headInput.value = batch.head_count;
+    updateDispatchTotalWeight();
+  }
+}
+
+function scrollToDispatchForm() {
+  const el = document.getElementById('dispatchFormContainer');
+  if (el) el.scrollIntoView({ behavior: 'smooth' });
+}
+
+async function submitDispatchForm() {
+  const batchId = document.getElementById('dispatchBatchSelect').value;
+  const destType = document.getElementById('dispatchDestType').value;
+  const destName = document.getElementById('dispatchDestName').value.trim();
+  const destLoc = document.getElementById('dispatchDestLoc').value.trim();
+  const transp = document.getElementById('dispatchTranspName').value.trim();
+  const driver = document.getElementById('dispatchDriverName').value.trim();
+  const dni = document.getElementById('dispatchDriverDni').value.trim();
+  const plate = document.getElementById('dispatchTruckPlate').value.trim();
+  const heads = parseInt(document.getElementById('dispatchHeadCount').value);
+  const avgWeight = parseFloat(document.getElementById('dispatchAvgWeight').value) || 0;
+  const deduct = document.getElementById('dispatchDeductStock').checked;
+  const operator = document.getElementById('dispatchOperator').value.trim();
+  const notes = document.getElementById('dispatchNotes').value.trim();
+
+  if (!destName) {
+    showToast('Indica el nombre del establecimiento de destino', 'error');
+    return;
+  }
+  if (!driver) {
+    showToast('Indica el nombre del chofer', 'error');
+    return;
+  }
+  if (!plate) {
+    showToast('Indica la patente del camión', 'error');
+    return;
+  }
+  if (!heads || heads <= 0) {
+    showToast('Indica cuántas cabezas se van a cargar', 'error');
+    return;
+  }
+
+  const batch = state.batches.find(b => b.id === batchId);
+  if (batch && heads > batch.head_count) {
+    showToast(`No puedes cargar ${heads} cabezas porque el lote tiene solo ${batch.head_count}`, 'error');
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/dispatches', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        batch_id: batchId,
+        destination_type: destType,
+        destination_name: destName,
+        destination_locality: destLoc,
+        transport_name: transp,
+        driver_name: driver,
+        driver_dni: dni,
+        truck_plate: plate,
+        head_count: heads,
+        average_weight_kg: avgWeight,
+        deduct_from_stock: deduct,
+        operator_name: operator || 'Encargado de Campo',
+        notes: notes
+      })
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message || 'Error al emitir guía');
+    }
+
+    const created = await res.json();
+    sounds.playPositiveChime();
+    sounds.speak(`Guía de carga emitida: ${heads} animales`);
+    showToast(`Guía ${created.dispatch_number} emitida con éxito`, 'success');
+
+    await Promise.all([refreshData(), loadDispatches()]);
+    viewDispatchReceipt(created.id);
+  } catch (e) {
+    showToast(e.message || 'Error al emitir la guía de carga', 'error');
+  }
+}
+
+async function viewDispatchReceipt(idOrNumber) {
+  try {
+    const res = await fetch(`/api/dispatches/${idOrNumber}`);
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+
+    document.getElementById('receiptDispatchNumber').textContent = data.dispatch_number;
+    document.getElementById('receiptDate').textContent = `Fecha: ${data.dispatch_date}`;
+    document.getElementById('receiptTransport').textContent = data.transport_name || 'Transporte Particular';
+    document.getElementById('receiptDriver').textContent = data.driver_name;
+    document.getElementById('receiptDni').textContent = data.driver_dni || 'No informado';
+    document.getElementById('receiptPlate').textContent = data.truck_plate;
+
+    document.getElementById('receiptOrigin').textContent = `${data.origin_paddock_name || 'Potrero'} (${data.batch_name || 'Lote'})`;
+    document.getElementById('receiptDestination').textContent = `${data.destination_name} ${data.destination_locality ? ' - ' + data.destination_locality : ''}`;
+    document.getElementById('receiptCategory').textContent = data.category_name || 'Hacienda General';
+    document.getElementById('receiptHeads').textContent = `${data.head_count} cab`;
+    document.getElementById('receiptAvgWeight').textContent = `${data.average_weight_kg || 0} kg`;
+    document.getElementById('receiptTotalWeight').textContent = `${(data.total_weight_kg || 0).toLocaleString()} kg`;
+
+    const healthBox = document.getElementById('receiptHealthDeclarationBox');
+    const healthText = document.getElementById('receiptHealthText');
+    if (data.has_active_withdrawal === 1) {
+      healthBox.className = "border-2 border-rose-400 rounded-2xl p-4 bg-rose-50 space-y-1.5 text-rose-950";
+      healthText.innerHTML = `<strong>⚠️ ADVERTENCIA DE CARENCIA SANITARIA:</strong> ${data.withdrawal_warning_text}`;
+    } else {
+      healthBox.className = "border-2 border-slate-300 rounded-2xl p-4 bg-slate-50 space-y-1.5";
+      healthText.textContent = "Se certifica que la tropa arriba detallada no presenta síntomas clínicos de enfermedades infectocontagiosas ni ectoparasitarias. Se ha cumplido con los tiempos de retiro y carencia de los productos veterinarios aplicados, según la normativa vigente de SENASA.";
+    }
+
+    document.getElementById('receiptNotesText').textContent = data.notes || 'Carga normal sin novedades.';
+    document.getElementById('receiptOperatorSign').textContent = data.operator_name || 'Encargado de Campo';
+    document.getElementById('receiptDriverSign').textContent = data.driver_name;
+
+    document.getElementById('dispatchReceiptModal').classList.remove('hidden');
+    lucide.createIcons();
+  } catch (e) {
+    showToast('Error al abrir el remito de carga', 'error');
+  }
+}
+
+// ==================== OPCIÓN 4: MODO OSCURO / NOCTURNO ====================
+
+function initTheme() {
+  const saved = localStorage.getItem('agrostock_theme') || 'light';
+  state.theme = saved;
+  applyThemeUI(saved);
+}
+
+function toggleTheme() {
+  const next = state.theme === 'dark' ? 'light' : 'dark';
+  state.theme = next;
+  localStorage.setItem('agrostock_theme', next);
+  applyThemeUI(next);
+  if (state.summary) {
+    renderDashboardCharts(state.summary);
+  }
+  showToast(next === 'dark' ? 'Modo Nocturno activado 🌙' : 'Modo Claro activado ☀️', 'info');
+}
+
+function applyThemeUI(theme) {
+  const isDark = theme === 'dark';
+  document.documentElement.classList.toggle('dark', isDark);
+  document.body.classList.toggle('dark', isDark);
+
+  const icon = document.getElementById('themeToggleIcon');
+  const text = document.getElementById('themeToggleText');
+  const btn = document.getElementById('themeToggleBtn');
+  if (icon) icon.textContent = isDark ? '☀️' : '🌙';
+  if (text) text.textContent = isDark ? 'Día' : 'Noche';
+  if (btn) btn.title = isDark ? 'Cambiar a Modo Día / Claro' : 'Cambiar a Modo Nocturno / Oscuro';
+}
+
+// ==================== OPCIÓN 1: GRÁFICOS INTERACTIVOS (CHART.JS) ====================
+
+function renderDashboardCharts(summary) {
+  if (typeof Chart === 'undefined' || !summary) return;
+
+  const isDark = state.theme === 'dark';
+  const textColor = isDark ? '#e2e8f0' : '#1e293b';
+  const gridColor = isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+
+  // 1. Gráfico de Torta / Donut: Categorías de Hacienda
+  const catCanvas = document.getElementById('dashboardCategoryChart');
+  if (catCanvas && summary.categories && summary.categories.length > 0) {
+    if (state.dashboardCategoryChart) {
+      state.dashboardCategoryChart.destroy();
+      state.dashboardCategoryChart = null;
+    }
+
+    const labels = summary.categories.map(c => c.name);
+    const dataValues = summary.categories.map(c => c.heads);
+    const colors = [
+      '#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#64748b'
+    ];
+
+    state.dashboardCategoryChart = new Chart(catCanvas, {
+      type: 'doughnut',
+      data: {
+        labels: labels,
+        datasets: [{
+          data: dataValues,
+          backgroundColor: colors.slice(0, labels.length),
+          borderColor: isDark ? '#1e293b' : '#ffffff',
+          borderWidth: 2,
+          hoverOffset: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: 'right',
+            labels: {
+              boxWidth: 12,
+              font: { size: 11, weight: 'bold' },
+              color: textColor
+            }
+          },
+          tooltip: {
+            callbacks: {
+              label: function(ctx) {
+                const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                const val = ctx.raw || 0;
+                const pct = total > 0 ? Math.round((val / total) * 100) : 0;
+                return ` ${ctx.label}: ${val} cab (${pct}%)`;
+              }
+            }
+          }
+        },
+        cutout: '62%'
+      }
+    });
+
+    const badge = document.getElementById('chartCategoriesTotalBadge');
+    if (badge) badge.textContent = `${summary.total_heads || 0} cabezas`;
+  }
+
+  // 2. Gráfico de Barras: Carga y Stocking por Potrero
+  const stockCanvas = document.getElementById('dashboardStockingChart');
+  if (stockCanvas && summary.paddocks && summary.paddocks.length > 0) {
+    if (state.dashboardStockingChart) {
+      state.dashboardStockingChart.destroy();
+      state.dashboardStockingChart = null;
+    }
+
+    const pLabels = summary.paddocks.map(p => p.name);
+    const rates = summary.paddocks.map(p => p.stocking_rate || 0);
+    const heads = summary.paddocks.map(p => p.total_heads || 0);
+    const barColors = summary.paddocks.map(p => {
+      if (p.rotation_level === 'sobrepastoreo') return '#f43f5e';
+      if (p.rotation_level === 'atencion') return '#f59e0b';
+      if (p.rotation_level === 'descanso') return '#0284c7';
+      if (p.rotation_level === 'recuperado') return '#10b981';
+      return '#059669';
+    });
+
+    state.dashboardStockingChart = new Chart(stockCanvas, {
+      type: 'bar',
+      data: {
+        labels: pLabels,
+        datasets: [{
+          label: 'Carga (cab/ha)',
+          data: rates,
+          backgroundColor: barColors,
+          borderRadius: 8,
+          borderSkipped: false
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              afterLabel: function(ctx) {
+                const idx = ctx.dataIndex;
+                return `Hacienda: ${heads[idx]} cabezas`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: {
+              color: textColor,
+              font: { size: 10, weight: 'bold' }
+            }
+          },
+          y: {
+            beginAtZero: true,
+            grid: { color: gridColor },
+            ticks: {
+              color: textColor,
+              callback: val => `${val} v/ha`
+            }
+          }
+        }
+      }
+    });
+  }
+}
+
+function renderAnimalWeightChart(events, gdpText) {
+  if (typeof Chart === 'undefined') return;
+  const canvas = document.getElementById('cardAnimalWeightChart');
+  if (!canvas) return;
+
+  if (state.animalWeightChart) {
+    state.animalWeightChart.destroy();
+    state.animalWeightChart = null;
+  }
+
+  const notice = document.getElementById('cardChartGdpNotice');
+  if (notice && gdpText) notice.textContent = `Ganancia: ${gdpText}`;
+
+  const weighings = (events || []).filter(e => e.event_type === 'pesaje');
+  if (weighings.length === 0) return;
+
+  // Ordenar cronológicamente ascendente
+  const sorted = [...weighings].sort((a, b) => (a.event_date || '').localeCompare(b.event_date || ''));
+  const labels = sorted.map(e => e.event_date);
+  const data = sorted.map(e => e.weight_kg);
+
+  const isDark = state.theme === 'dark';
+  const textColor = isDark ? '#e2e8f0' : '#334155';
+  const gridColor = isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+
+  state.animalWeightChart = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [{
+        label: 'Peso (kg)',
+        data: data,
+        borderColor: '#10b981',
+        backgroundColor: 'rgba(16, 185, 129, 0.15)',
+        fill: true,
+        tension: 0.3,
+        pointBackgroundColor: '#047857',
+        pointBorderColor: '#ffffff',
+        pointBorderWidth: 2,
+        pointRadius: 6,
+        pointHoverRadius: 8
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: function(ctx) {
+              const idx = ctx.dataIndex;
+              const val = ctx.raw;
+              const prev = idx > 0 ? sorted[idx - 1].weight_kg : null;
+              if (prev !== null) {
+                const diff = (val - prev).toFixed(1);
+                return ` Peso: ${val} kg (${diff >= 0 ? '+' : ''}${diff} kg)`;
+              }
+              return ` Peso: ${val} kg (Inicial)`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: { color: textColor, font: { size: 10, weight: 'bold' } }
+        },
+        y: {
+          grid: { color: gridColor },
+          ticks: {
+            color: textColor,
+            callback: v => `${v} kg`
+          }
+        }
+      }
+    }
+  });
+}
+
+// ==================== OPCIÓN 8: ATAJOS DE TECLADO ====================
+
+function initKeyboardShortcuts() {
+  window.addEventListener('keydown', (e) => {
+    // Si el usuario escribe en un campo de texto, solo procesar Escape
+    const tag = (e.target.tagName || '').toLowerCase();
+    const isInput = tag === 'input' || tag === 'textarea' || tag === 'select';
+
+    if (e.key === 'Escape') {
+      const openModals = document.querySelectorAll('.fixed:not(.hidden)');
+      openModals.forEach(m => {
+        if (m.id !== 'toast') m.classList.add('hidden');
+      });
+      return;
+    }
+
+    if (isInput) return;
+
+    // Teclas 1 a 9: cambio rápido de pestaña
+    const tabs = ['dashboard', 'manga', 'croquis', 'graficos', 'hacienda', 'farmacia', 'sanidad', 'tratamientos', 'caravanas', 'guias', 'historial'];
+    const num = parseInt(e.key, 10);
+    if (!isNaN(num) && num >= 1 && num <= 9) {
+      e.preventDefault();
+      switchTab(tabs[num - 1]);
+      return;
+    }
+
+    // Tecla D: toggle modo oscuro
+    if (e.key === 'd' || e.key === 'D') {
+      e.preventDefault();
+      toggleTheme();
+      return;
+    }
+
+    // Tecla ?: ayuda de atajos
+    if (e.key === '?') {
+      e.preventDefault();
+      openShortcutsModal();
+      return;
+    }
+
+    // Tecla B o /: foco en buscador
+    if (e.key === 'b' || e.key === 'B' || e.key === '/') {
+      e.preventDefault();
+      const currentTab = document.querySelector('.tab-content:not(.hidden)');
+      if (currentTab) {
+        if (currentTab.id === 'view-caravanas') {
+          const inp = document.getElementById('animalSearchInput');
+          if (inp) { inp.focus(); inp.select(); }
+        } else if (currentTab.id === 'view-tratamientos') {
+          const inp = document.getElementById('healthSearchInput');
+          if (inp) { inp.focus(); inp.select(); }
+        }
+      }
+      return;
+    }
+
+    // Tecla N: nuevo registro
+    if (e.key === 'n' || e.key === 'N') {
+      e.preventDefault();
+      const currentTab = document.querySelector('.tab-content:not(.hidden)');
+      if (currentTab) {
+        if (currentTab.id === 'view-caravanas') openNewAnimalModal();
+        else if (currentTab.id === 'view-hacienda') openNewBatchModal();
+        else if (currentTab.id === 'view-dashboard' || currentTab.id === 'view-croquis') openNewPaddockModal();
+        else if (currentTab.id === 'view-sanidad') switchTab('sanidad');
+        else if (currentTab.id === 'view-farmacia') openSupplyMovementModal();
+        else if (currentTab.id === 'view-guias') scrollToDispatchForm();
+      }
+      return;
+    }
+  });
+}
+
+function openShortcutsModal() {
+  document.getElementById('shortcutsModal').classList.remove('hidden');
+}
+
+// ==================== OPCIÓN 14: EDITAR Y ELIMINAR LOTES ====================
+
+function openEditBatchModal(batchId) {
+  const b = state.batches.find(x => x.id === batchId);
+  if (!b) return;
+
+  document.getElementById('editBatchId').value = b.id;
+  document.getElementById('editBatchName').value = b.name;
+  document.getElementById('editBatchHeadCount').value = b.head_count;
+  document.getElementById('editBatchAvgWeight').value = b.average_weight_kg || 0;
+
+  const catSel = document.getElementById('editBatchCategory');
+  const padSel = document.getElementById('editBatchPaddock');
+  if (catSel) {
+    catSel.innerHTML = state.categories.map(c => `
+      <option value="${c.id}" ${c.id === b.category_id ? 'selected' : ''}>${c.name}</option>
+    `).join('');
+  }
+  if (padSel) {
+    padSel.innerHTML = state.paddocks.map(p => `
+      <option value="${p.id}" ${p.id === b.paddock_id ? 'selected' : ''}>${p.name}</option>
+    `).join('');
+  }
+
+  document.getElementById('editBatchModal').classList.remove('hidden');
+}
+
+async function submitEditBatch() {
+  const id = document.getElementById('editBatchId').value;
+  const name = document.getElementById('editBatchName').value.trim();
+  const category_id = document.getElementById('editBatchCategory').value;
+  const paddock_id = document.getElementById('editBatchPaddock').value;
+  const head_count = parseInt(document.getElementById('editBatchHeadCount').value, 10);
+  const average_weight_kg = parseFloat(document.getElementById('editBatchAvgWeight').value) || 0;
+
+  if (!name) {
+    showToast('Debes ingresar el nombre del lote', 'error');
+    return;
+  }
+  if (isNaN(head_count) || head_count < 0) {
+    showToast('La cantidad de cabezas no puede ser negativa', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('btnSubmitEditBatch');
+  await withButtonLoading(btn, async () => {
+    try {
+      const res = await fetch(`/api/batches/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, category_id, paddock_id, head_count, average_weight_kg })
+      });
+      if (!res.ok) throw new Error('Error al actualizar el lote');
+      closeModal('editBatchModal');
+      showToast('Lote actualizado exitosamente', 'success');
+      await refreshData();
+    } catch (e) {
+      showToast(e.message || 'Error al guardar los cambios', 'error');
+    }
+  }, 'Guardando...');
+}
+
+function openDeleteBatchModal(batchId) {
+  const b = state.batches.find(x => x.id === batchId);
+  if (!b) return;
+
+  document.getElementById('deleteBatchTargetId').value = b.id;
+  document.getElementById('deleteBatchNameText').textContent = b.name;
+  document.getElementById('deleteBatchHeadsText').textContent = b.head_count;
+  document.getElementById('deleteBatchModal').classList.remove('hidden');
+}
+
+async function confirmDeleteBatch() {
+  const id = document.getElementById('deleteBatchTargetId').value;
+  if (!id) return;
+
+  const btn = document.getElementById('btnSubmitDeleteBatch');
+  await withButtonLoading(btn, async () => {
+    try {
+      const res = await fetch(`/api/batches/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Error al eliminar el lote');
+      closeModal('deleteBatchModal');
+      showToast('Lote eliminado correctamente', 'success');
+      await refreshData();
+    } catch (e) {
+      showToast(e.message || 'Error al eliminar el lote', 'error');
+    }
+  }, 'Eliminando...');
+}
+
+// ==================== OPCIÓN 15: AJUSTES DE ESTABLECIMIENTO ====================
+
+function loadEstanciaSettings() {
+  const defaultSettings = {
+    name: 'Estancia Santa María',
+    location: 'Ruta Nac. 5 Km 240, 9 de Julio, Buenos Aires',
+    renspa: '01.234.0.01234/00',
+    cuit: '30-71123456-9',
+    owner: 'Juan Gómez'
+  };
+
+  try {
+    const raw = localStorage.getItem('agrostock_settings');
+    state.estanciaSettings = raw ? { ...defaultSettings, ...JSON.parse(raw) } : defaultSettings;
+  } catch (e) {
+    state.estanciaSettings = defaultSettings;
+  }
+
+  applyEstanciaSettingsUI();
+}
+
+function applyEstanciaSettingsUI() {
+  const s = state.estanciaSettings;
+  if (!s) return;
+
+  const hName = document.getElementById('headerEstanciaName');
+  if (hName) hName.innerHTML = `<span>${s.name}</span><i data-lucide="edit-3" class="w-3 h-3 text-emerald-400"></i>`;
+
+  const rName = document.querySelector('.printable-receipt h2');
+  if (rName) rName.textContent = s.name.toUpperCase();
+}
+
+function openSettingsModal() {
+  const s = state.estanciaSettings || {};
+  document.getElementById('settingEstanciaName').value = s.name || 'Estancia Santa María';
+  document.getElementById('settingLocation').value = s.location || '';
+  document.getElementById('settingRenspa').value = s.renspa || '';
+  document.getElementById('settingCuit').value = s.cuit || '';
+  document.getElementById('settingOwner').value = s.owner || '';
+  document.getElementById('settingsModal').classList.remove('hidden');
+}
+
+function saveEstanciaSettings() {
+  const name = document.getElementById('settingEstanciaName').value.trim();
+  if (!name) {
+    showToast('El nombre del establecimiento no puede estar vacío', 'error');
+    return;
+  }
+
+  state.estanciaSettings = {
+    name: name,
+    location: document.getElementById('settingLocation').value.trim(),
+    renspa: document.getElementById('settingRenspa').value.trim(),
+    cuit: document.getElementById('settingCuit').value.trim(),
+    owner: document.getElementById('settingOwner').value.trim()
+  };
+
+  localStorage.setItem('agrostock_settings', JSON.stringify(state.estanciaSettings));
+  applyEstanciaSettingsUI();
+  closeModal('settingsModal');
+  showToast('Datos del establecimiento actualizados', 'success');
+  lucide.createIcons();
 }

@@ -2,6 +2,7 @@ package com.agrostock.controller;
 
 import com.agrostock.dto.BatchCreate;
 import com.agrostock.dto.BatchMovementRequest;
+import com.agrostock.dto.BatchUpdate;
 import com.agrostock.dto.PaddockCreate;
 import com.agrostock.dto.QuickCounterUpdate;
 import com.agrostock.service.LivestockService;
@@ -29,6 +30,16 @@ public class LivestockController {
     @PostMapping("/batches")
     public Map<String, Object> createBatch(@RequestBody BatchCreate b) {
         return livestockService.createBatch(b);
+    }
+
+    @PutMapping("/batches/{id}")
+    public Map<String, Object> updateBatch(@PathVariable String id, @RequestBody BatchUpdate b) {
+        return livestockService.updateBatch(id, b);
+    }
+
+    @DeleteMapping("/batches/{id}")
+    public Map<String, Object> deleteBatch(@PathVariable String id) {
+        return livestockService.deleteBatch(id);
     }
 
     @PostMapping("/batches/quick-counter")

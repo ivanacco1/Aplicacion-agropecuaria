@@ -9,6 +9,8 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Chart.js para Curvas y Gráficos -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <!-- PWA Manifest -->
   <link rel="manifest" href="/static/manifest.json">
   <meta name="theme-color" content="#166534">
@@ -18,6 +20,7 @@
 
   <script>
     tailwind.config = {
+      darkMode: 'class',
       theme: {
         extend: {
           colors: {
@@ -50,12 +53,33 @@
             <h1 class="text-xl sm:text-2xl font-black tracking-tight">AgroStock</h1>
             <span class="bg-emerald-500 text-slate-950 text-xs px-2.5 py-0.5 rounded-full font-black uppercase">Fácil</span>
           </div>
-          <p class="text-xs sm:text-sm text-emerald-200 font-semibold">Estancia Santa María</p>
+          <p id="headerEstanciaName" onclick="openSettingsModal()" class="text-xs sm:text-sm text-emerald-200 font-semibold cursor-pointer hover:underline flex items-center gap-1" title="Clic para configurar nombre del establecimiento">
+            <span>Estancia Santa María</span>
+            <i data-lucide="edit-3" class="w-3 h-3 text-emerald-400"></i>
+          </p>
         </div>
       </div>
 
-      <!-- Acciones Rápidas del Encabezado: Backup y Excel -->
-      <div class="flex items-center space-x-2">
+      <!-- Acciones Rápidas del Encabezado: Tema, Atajos, Excel, Backup y Ajustes -->
+      <div class="flex items-center space-x-1.5 sm:space-x-2">
+        <!-- Modo Oscuro / Nocturno (Opción 4) -->
+        <button id="themeToggleBtn" onclick="toggleTheme()" class="p-2 sm:px-2.5 sm:py-1.5 bg-field-800 hover:bg-field-700 rounded-xl transition active:scale-95 text-white flex items-center space-x-1.5 border border-field-600" title="Cambiar a Modo Nocturno / Oscuro">
+          <span id="themeToggleIcon" class="text-sm">🌙</span>
+          <span id="themeToggleText" class="text-xs font-bold hidden xl:inline">Noche</span>
+        </button>
+
+        <!-- Atajos de Teclado (Opción 8) -->
+        <button onclick="openShortcutsModal()" class="p-2 sm:px-2.5 sm:py-1.5 bg-field-800 hover:bg-field-700 rounded-xl transition active:scale-95 text-white flex items-center space-x-1 border border-field-600" title="Atajos de Teclado (Presiona ?)">
+          <i data-lucide="keyboard" class="w-4 h-4 text-emerald-300"></i>
+          <span class="text-xs font-bold hidden xl:inline">Atajos</span>
+        </button>
+
+        <!-- Ajustes de Campo (Opción 15) -->
+        <button onclick="openSettingsModal()" class="p-2 sm:px-2.5 sm:py-1.5 bg-field-800 hover:bg-field-700 rounded-xl transition active:scale-95 text-white flex items-center space-x-1 border border-field-600" title="Configuración del Establecimiento">
+          <i data-lucide="settings" class="w-4 h-4 text-emerald-300"></i>
+          <span class="text-xs font-bold hidden xl:inline">Ajustes</span>
+        </button>
+
         <button onclick="downloadExcelReport()" class="p-2 sm:px-3 sm:py-1.5 bg-emerald-700/60 hover:bg-emerald-600 rounded-xl transition active:scale-95 text-white flex items-center space-x-1.5 border border-emerald-500/40" title="Descargar Planilla Oficial de Hacienda para Excel">
           <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-300"></i>
           <span class="text-xs font-bold hidden md:inline">Planilla Excel</span>
@@ -84,6 +108,16 @@
         <span>🤠 Manga (Conteo Rápido)</span>
       </button>
 
+      <button onclick="switchTab('croquis')" id="tab-croquis" class="nav-tab px-3 sm:px-5 py-3.5 text-sm sm:text-base font-bold text-emerald-200 hover:text-white border-b-4 border-transparent flex items-center space-x-2 whitespace-nowrap">
+        <i data-lucide="map" class="w-5 h-5 text-emerald-300"></i>
+        <span>🗺️ Esquema (Croquis)</span>
+      </button>
+
+      <button onclick="switchTab('graficos')" id="tab-graficos" class="nav-tab px-3 sm:px-5 py-3.5 text-sm sm:text-base font-bold text-emerald-200 hover:text-white border-b-4 border-transparent flex items-center space-x-2 whitespace-nowrap">
+        <i data-lucide="pie-chart" class="w-5 h-5 text-emerald-300"></i>
+        <span>📊 Gráficos</span>
+      </button>
+
       <button onclick="switchTab('hacienda')" id="tab-hacienda" class="nav-tab px-3 sm:px-5 py-3.5 text-sm sm:text-base font-bold text-emerald-200 hover:text-white border-b-4 border-transparent flex items-center space-x-2 whitespace-nowrap">
         <i data-lucide="layers" class="w-5 h-5"></i>
         <span>Mis Vacas</span>
@@ -102,6 +136,16 @@
       <button onclick="switchTab('tratamientos')" id="tab-tratamientos" class="nav-tab px-3 sm:px-5 py-3.5 text-sm sm:text-base font-bold text-emerald-200 hover:text-white border-b-4 border-transparent flex items-center space-x-2 whitespace-nowrap">
         <i data-lucide="clipboard-list" class="w-5 h-5 text-emerald-300"></i>
         <span>Libro Sanitario</span>
+      </button>
+
+      <button onclick="switchTab('caravanas')" id="tab-caravanas" class="nav-tab px-3 sm:px-5 py-3.5 text-sm sm:text-base font-bold text-amber-300 hover:text-white border-b-4 border-transparent flex items-center space-x-2 whitespace-nowrap">
+        <i data-lucide="tag" class="w-5 h-5 text-amber-400"></i>
+        <span>🏷️ Caravanas</span>
+      </button>
+
+      <button onclick="switchTab('guias')" id="tab-guias" class="nav-tab px-3 sm:px-5 py-3.5 text-sm sm:text-base font-bold text-blue-300 hover:text-white border-b-4 border-transparent flex items-center space-x-2 whitespace-nowrap">
+        <i data-lucide="truck" class="w-5 h-5 text-blue-400"></i>
+        <span>🚚 Guía de Carga</span>
       </button>
 
       <button onclick="switchTab('historial')" id="tab-historial" class="nav-tab px-3 sm:px-5 py-3.5 text-sm sm:text-base font-bold text-emerald-200 hover:text-white border-b-4 border-transparent flex items-center space-x-2 whitespace-nowrap">
@@ -132,9 +176,9 @@
       </div>
 
       <!-- Cuadros Grandes de Información -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         <!-- Total Animales -->
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between">
+        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between agro-card">
           <span class="text-xs sm:text-sm font-bold text-slate-500 uppercase">Total Animales</span>
           <div class="my-2">
             <span id="kpiTotalHeads" class="text-3xl sm:text-5xl font-black text-slate-900">0</span>
@@ -144,27 +188,40 @@
         </div>
 
         <!-- Potreros -->
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between">
+        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between agro-card">
           <span class="text-xs sm:text-sm font-bold text-slate-500 uppercase">Potreros</span>
           <div class="my-2">
             <span id="kpiTotalPaddocks" class="text-3xl sm:text-5xl font-black text-slate-900">0</span>
             <span class="text-xs sm:text-sm font-bold text-slate-500 block sm:inline">divisiones</span>
           </div>
-          <span id="kpiHectares" class="text-xs text-slate-600 font-semibold">1.050 ha totales</span>
+          <span id="kpiHectares" class="text-xs text-slate-600 font-semibold">275.0 ha totales</span>
         </div>
 
-        <!-- Carga Animal -->
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between">
-          <span class="text-xs sm:text-sm font-bold text-slate-500 uppercase">Pasto / Carga</span>
+        <!-- Carga Animal (Equivalente Vaca EV/ha) -->
+        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between agro-card">
+          <span class="text-xs sm:text-sm font-bold text-slate-500 uppercase flex items-center justify-between">
+            <span>Carga Rodeo</span>
+            <span class="text-[10px] font-black text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">EV/ha</span>
+          </span>
           <div class="my-2">
-            <span id="kpiStockingRate" class="text-3xl sm:text-5xl font-black text-blue-700">0.0</span>
-            <span class="text-xs sm:text-sm font-bold text-slate-500 block sm:inline">vacas por ha</span>
+            <span id="kpiStockingRate" class="text-3xl sm:text-5xl font-black text-blue-700">0.00</span>
+            <span class="text-xs sm:text-sm font-bold text-slate-500 block sm:inline">EV/ha</span>
           </div>
-          <span class="text-xs text-blue-700 font-bold bg-blue-50 px-2 py-1 rounded-lg w-max">Nivel Óptimo</span>
+          <span id="kpiStockingBadge" class="text-xs text-blue-700 font-bold bg-blue-50 px-2 py-1 rounded-lg w-max">Nivel Óptimo</span>
+        </div>
+
+        <!-- Funcionalidad 1: Ganancia Diaria de Peso (GDP) Promedio -->
+        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between agro-card">
+          <span class="text-xs sm:text-sm font-bold text-slate-500 uppercase">Ganancia Peso (GDP)</span>
+          <div class="my-2">
+            <span id="kpiHerdGdp" class="text-3xl sm:text-5xl font-black text-emerald-600">+0.51</span>
+            <span class="text-xs sm:text-sm font-bold text-slate-500 block sm:inline">kg/d</span>
+          </div>
+          <span id="kpiHerdGdpDesc" class="text-xs text-emerald-800 font-bold bg-emerald-50 px-2 py-1 rounded-lg w-max">Régimen Óptimo</span>
         </div>
 
         <!-- Comida o Remedios Bajos -->
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between">
+        <div class="col-span-2 sm:col-span-1 bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between agro-card">
           <span class="text-xs sm:text-sm font-bold text-slate-500 uppercase">Falta Comprar</span>
           <div class="my-2">
             <span id="kpiCriticalSupplies" class="text-3xl sm:text-5xl font-black text-rose-600">0</span>
@@ -175,7 +232,7 @@
       </div>
 
       <!-- Botón de Acceso Gigante al Modo Manga -->
-      <div class="bg-gradient-to-r from-amber-500 to-amber-600 p-5 rounded-2xl shadow-md text-white flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 p-5 rounded-2xl shadow-md text-white flex flex-col sm:flex-row items-center justify-between gap-4">
         <div class="flex items-center space-x-4">
           <div class="bg-white/20 p-3 rounded-2xl">
             <i data-lucide="hand" class="w-10 h-10 text-white"></i>
@@ -190,18 +247,93 @@
         </button>
       </div>
 
-      <!-- Estado de los Potreros -->
-      <div>
-        <div class="flex justify-between items-center mb-3">
-          <h2 class="text-lg sm:text-xl font-black text-slate-900 flex items-center space-x-2">
-            <i data-lucide="map-pin" class="w-6 h-6 text-emerald-700"></i>
-            <span>¿Dónde están los animales? (Potreros)</span>
-          </h2>
-          <button onclick="openNewPaddockModal()" class="text-xs sm:text-sm bg-slate-900 text-white px-3.5 py-2 rounded-xl font-bold hover:bg-slate-800">
-            + Nuevo Potrero
+      <!-- Funcionalidad 2: Calendario de Campo y Semáforo de Tareas Semanales -->
+      <div id="calendarTasksSection" class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 overflow-hidden agro-card">
+        <div class="p-4 sm:p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-slate-700">
+          <div class="flex items-center space-x-3">
+            <div class="bg-amber-400 text-slate-950 p-2.5 rounded-xl font-black text-xl shadow">
+              📅
+            </div>
+            <div>
+              <div class="flex items-center space-x-2">
+                <h3 class="text-base sm:text-lg font-black tracking-tight text-white">Agenda de Campo & Semáforo de Tareas</h3>
+                <span id="calendarTaskTotalBadge" class="bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[11px] font-black px-2.5 py-0.5 rounded-full">
+                  Próximos 30 días
+                </span>
+              </div>
+              <p class="text-xs text-slate-300 font-medium">Partos programados, rotaciones por sobrepastoreo, liberaciones sanitarias de carencia y faenas</p>
+            </div>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span id="calendarUrgentCountBadge" class="bg-rose-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow-sm flex items-center space-x-1.5">
+              <span>🚨</span>
+              <span id="calendarUrgentCountText">1 Tarea Urgente</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Filtros rápidos del Semáforo -->
+        <div class="p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2 text-xs font-bold" id="calendarFilterBar">
+          <span class="text-slate-500 uppercase text-[11px] mr-1">Filtrar:</span>
+          <button onclick="filterCalendarTasks('all')" class="calendar-pill active px-3 py-1.5 rounded-xl bg-slate-900 text-white shadow-sm transition" data-filter="all">Todas (8)</button>
+          <button onclick="filterCalendarTasks('urgente')" class="calendar-pill px-3 py-1.5 rounded-xl bg-rose-100 text-rose-800 hover:bg-rose-200 border border-rose-300 transition" data-filter="urgente">🚨 Urgentes</button>
+          <button onclick="filterCalendarTasks('parto')" class="calendar-pill px-3 py-1.5 rounded-xl bg-purple-100 text-purple-900 hover:bg-purple-200 border border-purple-300 transition" data-filter="parto">🤰 Partos Próximos</button>
+          <button onclick="filterCalendarTasks('pastoreo')" class="calendar-pill px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 hover:bg-emerald-200 border border-emerald-300 transition" data-filter="pastoreo">🌾 Pastoreo y Descanso</button>
+          <button onclick="filterCalendarTasks('carencia')" class="calendar-pill px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 hover:bg-amber-200 border border-amber-300 transition" data-filter="carencia">🛡️ Carencias Sanitarias</button>
+          <button onclick="filterCalendarTasks('faena')" class="calendar-pill px-3 py-1.5 rounded-xl bg-blue-100 text-blue-900 hover:bg-blue-200 border border-blue-300 transition" data-filter="faena">🔪 Faenas</button>
+        </div>
+
+        <!-- Contenedor con Scroll de Tarjetas de Tareas -->
+        <div id="calendarTasksList" class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[380px] overflow-y-auto">
+          <!-- Renderizado dinámico -->
+        </div>
+      </div>
+
+      <!-- Accesos Rápidos a Esquema y Gráficos -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Tarjeta Acceso a Croquis -->
+        <div class="bg-white p-5 rounded-2xl shadow-sm border-2 border-slate-200 agro-card flex flex-col justify-between">
+          <div>
+            <div class="flex items-center space-x-3 mb-2">
+              <div class="p-2.5 bg-emerald-100 text-emerald-800 rounded-xl text-xl">
+                🗺️
+              </div>
+              <div>
+                <h3 class="font-black text-slate-900 text-base sm:text-lg">Esquema y Croquis del Campo</h3>
+                <p class="text-xs text-slate-500 font-medium">Plano 2D interactivo de potreros y aguadas</p>
+              </div>
+            </div>
+            <p class="text-xs text-slate-600 mb-4 leading-relaxed">
+              Consulta el mapa esquemático de tus divisiones, aguadas, tranqueras perimetrales y el estado del pastoreo rotativo en tiempo real.
+            </p>
+          </div>
+          <button onclick="switchTab('croquis')" class="w-full py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white font-black text-xs sm:text-sm rounded-xl transition active:scale-95 flex items-center justify-center space-x-2 shadow">
+            <span>Abrir Croquis 2D</span>
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
           </button>
         </div>
-        <div id="paddocksGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"></div>
+
+        <!-- Tarjeta Acceso a Gráficos -->
+        <div class="bg-white p-5 rounded-2xl shadow-sm border-2 border-slate-200 agro-card flex flex-col justify-between">
+          <div>
+            <div class="flex items-center space-x-3 mb-2">
+              <div class="p-2.5 bg-blue-100 text-blue-800 rounded-xl text-xl">
+                📊
+              </div>
+              <div>
+                <h3 class="font-black text-slate-900 text-base sm:text-lg">Gráficos y Estadísticas</h3>
+                <p class="text-xs text-slate-500 font-medium">Composición de rodeo y curvas de carga</p>
+              </div>
+            </div>
+            <p class="text-xs text-slate-600 mb-4 leading-relaxed">
+              Analiza en gráficos dinámicos la proporción de categorías en existencia (vacas, novillos, terneros) y la densidad de pastoreo por hectárea.
+            </p>
+          </div>
+          <button onclick="switchTab('graficos')" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm rounded-xl transition active:scale-95 flex items-center justify-center space-x-2 shadow">
+            <span>Ver Gráficos Interactivos</span>
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+          </button>
+        </div>
       </div>
 
       <!-- Resumen por Categorías -->
@@ -211,6 +343,212 @@
       </div>
 
     </section>
+
+    <!-- ==================== PESTAÑA: ESQUEMA / CROQUIS (PLANO 2D) ==================== -->
+    <section id="view-croquis" class="tab-content hidden space-y-6">
+      
+      <!-- Encabezado de la Pestaña Croquis -->
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="text-2xl">🗺️</span>
+            <h2 class="text-xl sm:text-2xl font-black text-slate-900">Esquema y Croquis del Campo</h2>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-500 font-medium">Plano general esquemático 2D de potreros, aguadas y estado de pastoreo</p>
+        </div>
+        
+        <div class="flex items-center space-x-2 w-full sm:w-auto justify-between sm:justify-end">
+          <!-- Selector de Vista: Croquis 2D vs Tarjetas -->
+          <div class="bg-slate-200 p-1 rounded-xl flex items-center space-x-1">
+            <button id="btnPaddockViewMap" onclick="setPaddockViewMode('map')" class="px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-white text-emerald-950 shadow-sm" title="Vista Croquis / Plano 2D del Campo">
+              <span>🗺️ Croquis 2D</span>
+            </button>
+            <button id="btnPaddockViewGrid" onclick="setPaddockViewMode('grid')" class="px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-slate-600 hover:text-slate-950" title="Vista Tarjetas Tradicionales">
+              <span>📋 Tarjetas</span>
+            </button>
+          </div>
+
+          <button onclick="openNewPaddockModal()" class="text-xs sm:text-sm bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-xl font-bold shadow transition active:scale-95 whitespace-nowrap">
+            + Nuevo Potrero
+          </button>
+        </div>
+      </div>
+
+      <!-- Panel de Pastoreo Rotativo y Descanso de Potreros -->
+      <div id="pastureRotationBar" class="bg-gradient-to-r from-emerald-950 via-slate-900 to-emerald-900 text-white p-4 sm:p-5 rounded-2xl shadow border-2 border-emerald-800/80">
+        <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-3 pb-3 border-b border-emerald-800/60">
+          <div class="flex items-center space-x-3">
+            <span class="text-3xl">🌾</span>
+            <div>
+              <h3 class="text-base sm:text-lg font-black tracking-tight text-emerald-300">Pastoreo Rotativo y Descanso de Potreros</h3>
+              <p class="text-xs text-slate-300 font-medium">Control de días continuos de pastoreo y recuperación de pasturas</p>
+            </div>
+          </div>
+          <span class="text-xs bg-emerald-500/20 text-emerald-300 font-bold px-3 py-1 rounded-full border border-emerald-500/40">
+            Regla de Oro: Rotar antes de 14 días
+          </span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+          <div class="bg-white/10 p-3 rounded-xl border border-white/10">
+            <span class="text-xs font-bold text-emerald-200 block uppercase">En Pastoreo Óptimo</span>
+            <span id="rotationStatOptimo" class="text-2xl sm:text-3xl font-black text-emerald-400">0</span>
+            <span class="text-[11px] text-emerald-300 font-medium block">≤ 7 días de carga</span>
+          </div>
+          <div class="bg-rose-500/20 p-3 rounded-xl border border-rose-500/40">
+            <span class="text-xs font-bold text-rose-200 block uppercase">Alerta Sobrepastoreo</span>
+            <span id="rotationStatAlert" class="text-2xl sm:text-3xl font-black text-rose-400">0</span>
+            <span class="text-[11px] text-rose-200 font-medium block">> 14 días (¡Rotar!)</span>
+          </div>
+          <div class="bg-white/10 p-3 rounded-xl border border-white/10">
+            <span class="text-xs font-bold text-sky-200 block uppercase">En Descanso (Rebrote)</span>
+            <span id="rotationStatResting" class="text-2xl sm:text-3xl font-black text-sky-300">0</span>
+            <span class="text-[11px] text-sky-300 font-medium block">&lt; 25 días descansando</span>
+          </div>
+          <div class="bg-emerald-600/30 p-3 rounded-xl border border-emerald-500/40">
+            <span class="text-xs font-bold text-emerald-200 block uppercase">Recuperados (Listos)</span>
+            <span id="rotationStatRecovered" class="text-2xl sm:text-3xl font-black text-emerald-300">0</span>
+            <span class="text-[11px] text-emerald-200 font-medium block">≥ 25 días descansando</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Vista 1: Croquis / Mapa Visual 2D (Funcionalidad 4) -->
+      <div id="paddocksCroquisView" class="mb-4">
+        <!-- Renderizado dinámico del Croquis -->
+      </div>
+
+      <!-- Vista 2: Grilla Tradicional de Tarjetas -->
+      <div id="paddocksGrid" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"></div>
+
+    </section>
+
+    <!-- ==================== PESTAÑA: GRÁFICOS INTERACTIVOS ==================== -->
+    <section id="view-graficos" class="tab-content hidden space-y-6">
+      
+      <!-- Encabezado de la Pestaña Gráficos -->
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="text-2xl">📊</span>
+            <h2 class="text-xl sm:text-2xl font-black text-slate-900">Gráficos y Estadísticas del Rodeo</h2>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-500 font-medium">Análisis visual de existencias ganaderas, categorías y carga animal por potrero</p>
+        </div>
+        
+        <div class="flex items-center space-x-2">
+          <button onclick="downloadExcelReport()" class="p-2.5 sm:px-3.5 sm:py-2 bg-emerald-700 hover:bg-emerald-600 rounded-xl transition active:scale-95 text-white flex items-center space-x-1.5 font-bold text-xs sm:text-sm shadow" title="Descargar Planilla Oficial de Hacienda para Excel">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-300"></i>
+            <span>Descargar Excel</span>
+          </button>
+          <button onclick="refreshData()" class="p-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl transition active:scale-95 text-white flex items-center space-x-1.5 font-bold text-xs sm:text-sm shadow" title="Actualizar gráficos">
+            <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+            <span>Actualizar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Métricas Resumen Rápidas para Análisis -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white p-4 rounded-2xl shadow-sm border-2 border-slate-200 agro-card">
+          <span class="text-xs font-bold text-slate-500 uppercase">Total Hacienda</span>
+          <div class="my-1.5">
+            <span id="graficosKpiTotalHeads" class="text-2xl sm:text-3xl font-black text-slate-900">0</span>
+            <span class="text-xs font-bold text-slate-500">cabezas</span>
+          </div>
+          <span class="text-[11px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-md">En stock</span>
+        </div>
+
+        <div class="bg-white p-4 rounded-2xl shadow-sm border-2 border-slate-200 agro-card">
+          <span class="text-xs font-bold text-slate-500 uppercase">Carga Promedio</span>
+          <div class="my-1.5">
+            <span id="graficosKpiStocking" class="text-2xl sm:text-3xl font-black text-blue-700">0.0</span>
+            <span class="text-xs font-bold text-slate-500">v/ha</span>
+          </div>
+          <span class="text-[11px] text-blue-700 font-bold bg-blue-50 px-2 py-0.5 rounded-md">Densidad general</span>
+        </div>
+
+        <div class="bg-white p-4 rounded-2xl shadow-sm border-2 border-slate-200 agro-card">
+          <span class="text-xs font-bold text-slate-500 uppercase">Ganancia de Peso</span>
+          <div class="my-1.5">
+            <span id="graficosKpiHerdGdp" class="text-2xl sm:text-3xl font-black text-emerald-600">+0.51</span>
+            <span class="text-xs font-bold text-slate-500">kg/d</span>
+          </div>
+          <span class="text-[11px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-md">Promedio rodeo</span>
+        </div>
+
+        <div class="bg-white p-4 rounded-2xl shadow-sm border-2 border-slate-200 agro-card">
+          <span class="text-xs font-bold text-slate-500 uppercase">Potreros Activos</span>
+          <div class="my-1.5">
+            <span id="graficosKpiPaddocks" class="text-2xl sm:text-3xl font-black text-slate-900">0</span>
+            <span class="text-xs font-bold text-slate-500">divisiones</span>
+          </div>
+          <span class="text-[11px] text-slate-700 font-bold bg-slate-100 px-2 py-0.5 rounded-md">Superficie total</span>
+        </div>
+      </div>
+
+      <!-- Gráficos Interactivos (Chart.js) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- Gráfico 1: Categorías de Hacienda -->
+        <div class="bg-white p-5 rounded-2xl shadow-sm border-2 border-slate-200 agro-card flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-3 border-b border-slate-100 pb-2">
+            <div class="flex items-center space-x-2">
+              <span class="text-xl">📊</span>
+              <div>
+                <h3 class="font-black text-slate-900 text-base">Distribución del Rodeo por Categorías</h3>
+                <p class="text-xs text-slate-500 font-medium">Composición de animales en existencia</p>
+              </div>
+            </div>
+            <span id="chartCategoriesTotalBadge" class="text-xs font-black text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg">492 cab</span>
+          </div>
+          <div class="relative h-72 sm:h-80 w-full flex items-center justify-center">
+            <canvas id="dashboardCategoryChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Gráfico 2: Carga y Stocking por Potrero -->
+        <div class="bg-white p-5 rounded-2xl shadow-sm border-2 border-slate-200 agro-card flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-3 border-b border-slate-100 pb-2">
+            <div class="flex items-center space-x-2">
+              <span class="text-xl">📈</span>
+              <div>
+                <h3 class="font-black text-slate-900 text-base">Carga Animal y Hacienda por Potrero</h3>
+                <p class="text-xs text-slate-500 font-medium">Relación de pastoreo y densidad (v/ha)</p>
+              </div>
+            </div>
+            <span class="text-xs font-black text-blue-800 bg-blue-50 px-2.5 py-1 rounded-lg">Densidad de Campo</span>
+          </div>
+          <div class="relative h-72 sm:h-80 w-full flex items-center justify-center">
+            <canvas id="dashboardStockingChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Panel Guía de Interpretación de Carga -->
+      <div class="bg-slate-50 p-4 sm:p-5 rounded-2xl border-2 border-slate-200 text-xs text-slate-600">
+        <h4 class="font-black text-slate-800 text-sm mb-2 flex items-center gap-1.5">
+          <span>💡</span> Interpretación y Recomendaciones Técnicas de Carga Animal
+        </h4>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="bg-white p-3 rounded-xl border border-slate-200">
+            <span class="font-bold text-emerald-700 block mb-1">🟢 Carga Óptima (0.4 a 1.0 v/ha)</span>
+            <p>La pastura mantiene capacidad de rebrote y la ganancia de peso individual se maximiza sin desgastar los potreros.</p>
+          </div>
+          <div class="bg-white p-3 rounded-xl border border-slate-200">
+            <span class="font-bold text-amber-700 block mb-1">🟡 Carga de Cuidado (1.0 a 1.5 v/ha)</span>
+            <p>Monitorear la disponibilidad de materia seca y rotar antes de 10 días para evitar el pisoteo excesivo de la pastura.</p>
+          </div>
+          <div class="bg-white p-3 rounded-xl border border-slate-200">
+            <span class="font-bold text-rose-700 block mb-1">🔴 Sobrepastoreo (> 1.5 v/ha)</span>
+            <p>Riesgo alto de degradación de suelo y caída de GDP. Se recomienda rotar inmediatamente a potreros descansados.</p>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    
+
+    
 
     <!-- ==================== PESTAÑA 2: MODO MANGA / CONTEO FLEXIBLE ==================== -->
     <section id="view-manga" class="tab-content hidden space-y-5 max-w-xl mx-auto">
@@ -342,6 +680,10 @@
       </div>
     </section>
 
+    
+
+    
+
     <!-- ==================== PESTAÑA 3: HACIENDA Y LOTES ==================== -->
     <section id="view-hacienda" class="tab-content hidden space-y-6">
       <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
@@ -379,6 +721,10 @@
       </div>
     </section>
 
+    
+
+    
+
     <!-- ==================== PESTAÑA 4: COMIDA Y REMEDIOS (FARMACIA Y ALMACÉN) ==================== -->
     <section id="view-farmacia" class="tab-content hidden space-y-6">
       <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
@@ -395,6 +741,10 @@
       <!-- Tarjetas de Insumos con Botones Directos de Usar o Agregar -->
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="suppliesGrid"></div>
     </section>
+
+    
+
+    
 
     <!-- ==================== PESTAÑA 5: VACUNAR / CURAR ==================== -->
     <section id="view-sanidad" class="tab-content hidden space-y-6 max-w-2xl mx-auto">
@@ -472,6 +822,10 @@
         </div>
       </div>
     </section>
+
+    
+
+    
 
     <!-- ==================== PESTAÑA 6: LIBRO SANITARIO Y TRATAMIENTOS ==================== -->
     <section id="view-tratamientos" class="tab-content hidden space-y-5">
@@ -590,6 +944,10 @@
       </div>
     </section>
 
+    
+
+    
+
     <!-- ==================== PESTAÑA 7: HISTORIAL ==================== -->
     <section id="view-historial" class="tab-content hidden space-y-4 max-w-3xl mx-auto">
       <div>
@@ -598,6 +956,354 @@
       </div>
       <div class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 p-4">
         <div id="historyTimeline" class="space-y-3"></div>
+      </div>
+    </section>
+
+    
+
+    
+
+  
+
+    
+  
+
+    <!-- ==================== PESTAÑA 8: 🏷️ CARAVANAS / TRAZABILIDAD ==================== -->
+    <section id="view-caravanas" class="tab-content hidden space-y-5">
+      <!-- Encabezado de Caravanas -->
+      <div class="bg-gradient-to-r from-amber-900 via-amber-800 to-amber-950 text-white p-5 rounded-2xl shadow-md border-2 border-amber-700/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div class="flex items-center space-x-3">
+          <div class="bg-amber-400 text-amber-950 p-3 rounded-2xl font-black text-2xl">
+            🏷️
+          </div>
+          <div>
+            <div class="flex items-center space-x-2">
+              <h2 class="text-xl sm:text-2xl font-black">Fichas de Animales por Caravana</h2>
+              <span id="caravanasHerdGdpBadge" class="bg-emerald-400 text-slate-950 font-black px-2.5 py-0.5 rounded-full text-xs shadow-sm flex items-center gap-1">
+                <span>📈</span>
+                <span>GDP Rodeo: <strong id="caravanasHerdGdpVal">+0.51 kg/d</strong></span>
+              </span>
+            </div>
+            <p class="text-xs sm:text-sm text-amber-200 font-medium">Trazabilidad individual, pesajes de manga, ganancia diaria (GDP) y genealogía</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Selector de Vista: Tarjetas vs Tabla Compacta (Opción 6) -->
+          <div class="bg-amber-950/60 p-1 rounded-xl flex items-center space-x-1 border border-amber-600/40">
+            <button id="btnAnimalViewCards" onclick="setAnimalViewMode('cards')" class="px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-amber-400 text-slate-950 shadow-sm" title="Vista Tarjetas">
+              <span>🗂️ Tarjetas</span>
+            </button>
+            <button id="btnAnimalViewTable" onclick="setAnimalViewMode('table')" class="px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-amber-200 hover:text-white" title="Vista Tabla Compacta">
+              <span>📋 Tabla</span>
+            </button>
+          </div>
+
+          <button onclick="openNewAnimalModal()" class="px-5 py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm rounded-xl shadow transition active:scale-95 flex items-center justify-center space-x-2">
+            <i data-lucide="plus-circle" class="w-5 h-5"></i>
+            <span>+ Nueva Caravana</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra de Filtros y Búsqueda Rápida -->
+      <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <!-- Buscador por texto -->
+          <div class="sm:col-span-2 relative">
+            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+              <i data-lucide="search" class="w-5 h-5"></i>
+            </span>
+            <input type="text" id="animalSearchInput" oninput="filterAnimals()" placeholder="Buscar por número de caravana (ej: AR-1001), apodo o raza..." class="w-full pl-11 pr-4 py-3 bg-slate-50 border-2 border-slate-300 rounded-xl font-bold text-slate-800 focus:border-amber-500 outline-none">
+          </div>
+
+          <!-- Selector de Categoría -->
+          <div>
+            <select id="animalCategoryFilter" onchange="filterAnimals()" class="w-full py-3 px-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-bold text-slate-800 focus:border-amber-500 outline-none">
+              <option value="">Todas las categorías</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Chips de Filtro Rápido -->
+        <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 text-xs font-bold">
+          <span class="text-slate-500 uppercase">Filtro rápido:</span>
+          <button onclick="setAnimalFilterChip('todos')" id="chip-animal-todos" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-black shadow-sm">Todos</button>
+          <button onclick="setAnimalFilterChip('toro')" id="chip-animal-toro" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Toros</button>
+          <button onclick="setAnimalFilterChip('vaca')" id="chip-animal-vaca" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Vacas</button>
+          <button onclick="setAnimalFilterChip('prenada')" id="chip-animal-prenada" class="px-3 py-1.5 rounded-lg bg-purple-100 text-purple-900 hover:bg-purple-200 border border-purple-300">🤰 Preñadas</button>
+          <button onclick="setAnimalFilterChip('celo')" id="chip-animal-celo" class="px-3 py-1.5 rounded-lg bg-pink-100 text-pink-900 hover:bg-pink-200 border border-pink-300">❤️ En Celo</button>
+          <button onclick="setAnimalFilterChip('lactando')" id="chip-animal-lactando" class="px-3 py-1.5 rounded-lg bg-sky-100 text-sky-900 hover:bg-sky-200 border border-sky-300">🍼 Lactando</button>
+          <button onclick="setAnimalFilterChip('gdp_alta')" id="chip-animal-gdp_alta" class="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-900 hover:bg-emerald-200 border border-emerald-300">📈 Alta Ganancia (≥ 0.5 kg/d)</button>
+          <button onclick="setAnimalFilterChip('gdp_baja')" id="chip-animal-gdp_baja" class="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-900 hover:bg-rose-200 border border-rose-300">📉 Baja Ganancia / Alerta</button>
+          <button onclick="setAnimalFilterChip('faena')" id="chip-animal-faena" class="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 hover:bg-amber-200 border border-amber-300">🔪 Prog. Faena</button>
+          <button onclick="setAnimalFilterChip('carencia')" id="chip-animal-carencia" class="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 hover:bg-rose-200 border border-rose-300">⚠️ En Carencia</button>
+          <span id="animalCountLabel" class="ml-auto text-slate-500 font-semibold">Cargando...</span>
+        </div>
+      </div>
+
+      
+      <!-- Barra de Acciones Masivas (Eliminación múltiple de vacas y toros) -->
+      <div id="bulkActionsBar" class="bg-slate-900 text-white p-3.5 px-4 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-md border border-slate-700">
+        <div class="flex items-center space-x-3">
+          <input type="checkbox" id="selectAllAnimalsChk" onchange="toggleSelectAllAnimals(this.checked)" class="w-5 h-5 text-amber-500 rounded border-slate-600 focus:ring-amber-400 cursor-pointer">
+          <label for="selectAllAnimalsChk" class="text-xs sm:text-sm font-bold cursor-pointer select-none">
+            Seleccionar todos los animales visibles
+          </label>
+          <span id="selectedCountBadge" class="bg-amber-400 text-slate-950 text-xs font-black px-2.5 py-0.5 rounded-full hidden">
+            0 seleccionados
+          </span>
+        </div>
+
+        <div class="flex items-center space-x-2">
+          <button id="btnBulkDelete" onclick="openBulkDeleteModal()" disabled class="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-xs sm:text-sm rounded-xl shadow transition active:scale-95 flex items-center space-x-1.5">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            <span>🗑️ Eliminar Seleccionados</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Grilla de Tarjetas de Caravanas -->
+      <div id="animalsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- Renderizado dinámico desde app.js -->
+      </div>
+
+      <!-- Vista 2: Tabla Compacta de Caravanas (Opción 6) -->
+      <div id="animalsTableView" class="hidden bg-white rounded-2xl shadow-sm border-2 border-slate-200 overflow-hidden agro-card">
+        <div class="bg-slate-50 px-4 py-2 border-b border-slate-200 text-xs font-bold text-slate-500 flex items-center justify-between">
+          <span>💡 Toca el encabezado de Caravana, Peso o Ganancia Diaria para ordenar</span>
+          <span id="activeAnimalSortLabel" class="text-amber-800 font-black">Sin orden</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 text-xs sm:text-sm font-black uppercase tracking-wider border-b-2 border-slate-200 select-none">
+                <th class="py-3.5 px-3 w-10 text-center">
+                  <input type="checkbox" id="tableSelectAllChk" onchange="toggleSelectAllAnimals(this.checked)" class="w-4 h-4 text-amber-500 rounded border-slate-400 cursor-pointer">
+                </th>
+                <th onclick="sortAnimalsTable('tag')" class="py-3.5 px-3 cursor-pointer hover:bg-amber-100/60 transition">
+                  <div class="flex items-center space-x-1">
+                    <span>Caravana</span>
+                    <span id="sortAnimIcon-tag" class="text-xs text-slate-400">↕</span>
+                  </div>
+                </th>
+                <th onclick="sortAnimalsTable('name')" class="py-3.5 px-3 cursor-pointer hover:bg-amber-100/60 transition">
+                  <div class="flex items-center space-x-1">
+                    <span>Nombre / Apodo</span>
+                    <span id="sortAnimIcon-name" class="text-xs text-slate-400">↕</span>
+                  </div>
+                </th>
+                <th class="py-3.5 px-3">Categoría</th>
+                <th class="py-3.5 px-3">Raza & Sexo</th>
+                <th onclick="sortAnimalsTable('weight')" class="py-3.5 px-3 text-right cursor-pointer hover:bg-amber-100/60 transition">
+                  <div class="flex items-center justify-end space-x-1">
+                    <span>Peso (kg)</span>
+                    <span id="sortAnimIcon-weight" class="text-xs text-slate-400">↕</span>
+                  </div>
+                </th>
+                <th onclick="sortAnimalsTable('gdp')" class="py-3.5 px-3 text-center cursor-pointer hover:bg-emerald-100/60 transition">
+                  <div class="flex items-center justify-center space-x-1">
+                    <span>Ganancia (GDP)</span>
+                    <span id="sortAnimIcon-gdp" class="text-xs text-slate-400">↕</span>
+                  </div>
+                </th>
+                <th class="py-3.5 px-3 text-center">Estado / Reprod.</th>
+                <th class="py-3.5 px-3">Potrero / Lote</th>
+                <th class="py-3.5 px-3 text-center">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="animalsTableBody" class="divide-y divide-slate-200 text-sm font-medium">
+              <!-- Renderizado dinámico -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PESTAÑA 9: 🚚 GUÍA DE CARGA / REMITO ==================== -->
+    <section id="view-guias" class="tab-content hidden space-y-6">
+      <!-- Encabezado de Guías -->
+      <div class="bg-gradient-to-r from-blue-950 via-slate-900 to-blue-900 text-white p-5 rounded-2xl shadow-md border-2 border-blue-700/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div class="flex items-center space-x-3">
+          <div class="bg-blue-500 text-white p-3 rounded-2xl font-black text-2xl">
+            🚚
+          </div>
+          <div>
+            <h2 class="text-xl sm:text-2xl font-black">Guías de Carga y Remitos de Traslado</h2>
+            <p class="text-xs sm:text-sm text-blue-200 font-medium">Documentación oficial para camiones jaula con chequeo preventivo de carencia sanitaria antes de faena</p>
+          </div>
+        </div>
+        <button onclick="scrollToDispatchForm()" class="px-4 py-2.5 bg-blue-500 hover:bg-blue-400 text-white font-bold text-xs sm:text-sm rounded-xl shadow transition active:scale-95">
+          + Emitir Nueva Guía
+        </button>
+      </div>
+
+      <!-- Formulario de Emisión de Guía de Carga -->
+      <div id="dispatchFormContainer" class="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border-2 border-slate-200 space-y-5">
+        <div class="border-b-2 border-slate-100 pb-3">
+          <h3 class="text-lg font-black text-slate-900 flex items-center space-x-2">
+            <span class="text-blue-600">📋</span>
+            <span>1. Formulario de Carga y Despacho de Hacienda</span>
+          </h3>
+          <p class="text-xs text-slate-500 font-medium">Completa los datos del camión y la hacienda cargada para generar el remito oficial</p>
+        </div>
+
+        <!-- Alerta Dinámica de Carencia Sanitaria -->
+        <div id="dispatchWithdrawalNotice" class="hidden p-4 rounded-xl border-2"></div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- Lote de Origen -->
+          <div class="sm:col-span-2">
+            <label class="block text-sm font-black uppercase text-slate-700 mb-1">
+              ¿Qué Lote de Hacienda vas a cargar? *
+            </label>
+            <select id="dispatchBatchSelect" onchange="onDispatchBatchChange()" class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-bold text-slate-800 focus:border-blue-600 outline-none text-base">
+              <!-- Cargado dinámicamente -->
+            </select>
+            <div id="dispatchBatchInfoBar" class="mt-1.5 flex justify-between text-xs font-bold text-slate-600 bg-slate-100 p-2 rounded-lg">
+              <span id="dispatchOriginPaddock">📍 Potrero: -</span>
+              <span id="dispatchBatchStock">🐄 Stock Disponible: -</span>
+            </div>
+          </div>
+
+          <!-- Tipo de Destino -->
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">Finalidad / Destino: *</label>
+            <select id="dispatchDestType" onchange="onDispatchDestTypeChange()" class="w-full p-3 bg-slate-50 border-2 border-slate-300 rounded-xl font-bold text-slate-800">
+              <option value="frigorifico">🏭 Frigorífico / Faena Comercial</option>
+              <option value="remate_feria">🎪 Remate Feria / Mercado Concentrador</option>
+              <option value="otro_campo">🌾 Traslado a Otro Campo (Invernada)</option>
+              <option value="venta_directa">🤝 Venta Directa a Particular</option>
+            </select>
+          </div>
+
+          <!-- Nombre de Destino -->
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">Nombre del Establecimiento de Destino: *</label>
+            <input type="text" id="dispatchDestName" placeholder="Ej: Frigorífico Rioplatense S.A." class="w-full p-3 bg-slate-50 border-2 border-slate-300 rounded-xl font-bold text-slate-800">
+          </div>
+
+          <!-- Localidad de Destino -->
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">Localidad y Provincia de Destino:</label>
+            <input type="text" id="dispatchDestLoc" placeholder="Ej: General Pacheco, Bs. As." class="w-full p-3 bg-slate-50 border-2 border-slate-300 rounded-xl font-semibold text-slate-800">
+          </div>
+
+          <!-- Empresa de Transporte -->
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">Empresa de Transporte:</label>
+            <input type="text" id="dispatchTranspName" placeholder="Ej: Transportes Don Pedro S.R.L." class="w-full p-3 bg-slate-50 border-2 border-slate-300 rounded-xl font-semibold text-slate-800">
+          </div>
+
+          <!-- Chofer -->
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">Nombre del Chofer: *</label>
+            <input type="text" id="dispatchDriverName" placeholder="Ej: Carlos Giménez" class="w-full p-3 bg-slate-50 border-2 border-slate-300 rounded-xl font-bold text-slate-800">
+          </div>
+
+          <!-- DNI Chofer -->
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">DNI del Chofer:</label>
+            <input type="text" id="dispatchDriverDni" placeholder="Ej: 24.891.302" class="w-full p-3 bg-slate-50 border-2 border-slate-300 rounded-xl font-semibold text-slate-800">
+          </div>
+
+          <!-- Patente Camión -->
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">Patente Camión / Acoplado: *</label>
+            <input type="text" id="dispatchTruckPlate" placeholder="Ej: AF 123 CD" class="w-full p-3 bg-slate-50 border-2 border-slate-300 rounded-xl font-black text-slate-800 uppercase tracking-widest">
+          </div>
+
+          <!-- Responsable de Carga -->
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">Responsable de Carga en Manga:</label>
+            <input type="text" id="dispatchOperator" placeholder="Ej: Juan Gómez (Encargado)" class="w-full p-3 bg-slate-50 border-2 border-slate-300 rounded-xl font-semibold text-slate-800">
+          </div>
+        </div>
+
+        <!-- Cantidad y Pesaje -->
+        <div class="bg-blue-50/60 p-4 sm:p-5 rounded-2xl border-2 border-blue-200 space-y-4">
+          <h4 class="font-black text-blue-950 text-base flex items-center space-x-2">
+            <span>⚖️</span>
+            <span>Hacienda a Cargar y Pesaje</span>
+          </h4>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-sm font-black text-slate-800">Cabezas a cargar: *</label>
+                <button type="button" onclick="setDispatchAllStock()" class="text-xs text-blue-700 font-bold hover:underline">Cargar todo</button>
+              </div>
+              <input type="number" id="dispatchHeadCount" min="1" placeholder="Ej: 35" oninput="updateDispatchTotalWeight()" class="w-full p-3.5 bg-white border-2 border-slate-300 rounded-xl font-black text-2xl text-slate-900">
+            </div>
+
+            <div>
+              <label class="block text-sm font-bold text-slate-800 mb-1">Peso Promedio (kg):</label>
+              <input type="number" step="0.5" id="dispatchAvgWeight" min="0" placeholder="Ej: 450" oninput="updateDispatchTotalWeight()" class="w-full p-3.5 bg-white border-2 border-slate-300 rounded-xl font-black text-2xl text-slate-900">
+            </div>
+
+            <div class="bg-white p-3.5 rounded-xl border-2 border-blue-200 flex flex-col justify-center items-center text-center">
+              <span class="text-xs font-bold text-slate-500 uppercase">Peso Total Estimado:</span>
+              <span id="dispatchTotalWeightDisplay" class="text-2xl sm:text-3xl font-black text-blue-800">0 kg</span>
+              <span class="text-[10px] text-slate-400 font-bold block">Cabezas × Peso Promedio</span>
+            </div>
+          </div>
+
+          <div class="pt-2 flex items-center space-x-3">
+            <input type="checkbox" id="dispatchDeductStock" checked class="w-5 h-5 text-blue-600 rounded border-slate-300 focus:ring-blue-500">
+            <label for="dispatchDeductStock" class="text-sm font-bold text-slate-800 cursor-pointer">
+              Descontar automáticamente estas cabezas del stock del potrero
+            </label>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Observaciones / Números de Precinto:</label>
+            <input type="text" id="dispatchNotes" placeholder="Ej: Jaula doble piso. Precintos oficiales N° 84920 y 84921." class="w-full p-3 bg-white border border-slate-300 rounded-xl font-medium text-slate-700">
+          </div>
+        </div>
+
+        <!-- Botón de Envío -->
+        <div class="pt-2">
+          <button onclick="submitDispatchForm()" class="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white font-black text-lg rounded-2xl shadow-lg transition active:scale-98 flex items-center justify-center space-x-2">
+            <i data-lucide="printer" class="w-6 h-6"></i>
+            <span>Emitir Guía de Carga y Generar Remito Oficial</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Historial de Guías Emitidas -->
+      <div class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200 flex justify-between items-center bg-slate-50">
+          <div>
+            <h3 class="text-base sm:text-lg font-black text-slate-900 flex items-center space-x-2">
+              <span>🗂️</span>
+              <span>2. Historial de Guías y Remitos Emitidos</span>
+            </h3>
+            <p class="text-xs text-slate-500 font-medium">Comprobantes anteriores para reimprimir o auditar traslados</p>
+          </div>
+          <button onclick="loadDispatches()" class="p-2 text-slate-600 hover:text-slate-900" title="Recargar lista">
+            <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 text-xs sm:text-sm font-black border-b border-slate-200">
+                <th class="py-3 px-4">Nº de Guía</th>
+                <th class="py-3 px-4">Fecha y Hora</th>
+                <th class="py-3 px-4">Destino</th>
+                <th class="py-3 px-4">Chofer / Patente</th>
+                <th class="py-3 px-4 text-center">Cabezas</th>
+                <th class="py-3 px-4 text-center">Peso Total</th>
+                <th class="py-3 px-4 text-center">Carencia Faena</th>
+                <th class="py-3 px-4 text-right">Acción</th>
+              </tr>
+            </thead>
+            <tbody id="dispatchesTableBody" class="divide-y divide-slate-200 text-sm font-medium">
+              <!-- Filas generadas dinámicamente -->
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -649,13 +1355,22 @@
       
       <div>
         <label class="block text-sm font-bold text-slate-700 mb-1">Potrero a donde van:</label>
-        <select id="moveDestinationPaddock" class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-bold">
+        <select id="moveDestinationPaddock" onchange="updateMovePaddockPreview()" class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-bold">
         </select>
+      </div>
+
+      <!-- Preview de Carga en Destino (Funcionalidad 5) -->
+      <div id="movePaddockLoadPreview" class="p-3 bg-blue-50/80 rounded-xl border border-blue-200 text-xs text-blue-900 hidden">
+        <div class="flex items-center space-x-1.5 font-black text-blue-950 mb-0.5">
+          <span>🌿</span>
+          <span id="movePreviewTitle">Carga estimada en destino:</span>
+        </div>
+        <p id="movePreviewDesc" class="text-[11px] text-blue-800 font-medium leading-relaxed">-</p>
       </div>
 
       <div>
         <label class="block text-sm font-bold text-slate-700 mb-1">Cantidad de cabezas a mover:</label>
-        <input type="number" id="moveQuantityInput" min="1" class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-black text-2xl">
+        <input type="number" id="moveQuantityInput" min="1" oninput="updateMovePaddockPreview()" class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-black text-2xl">
       </div>
 
       <div class="flex space-x-3 pt-2">
@@ -853,10 +1568,876 @@
     </div>
   </div>
 
+  
+  <!-- Modal 1: Registrar Nueva Caravana Individual -->
+  <div id="newAnimalModal" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto border-2 border-amber-300">
+      <div class="flex items-center space-x-3 text-amber-800">
+        <span class="text-3xl">🏷️</span>
+        <div>
+          <h3 class="font-black text-xl text-slate-900">Registrar Nueva Caravana</h3>
+          <p class="text-xs text-slate-500 font-medium">Alta individual para trazabilidad y ficha médica</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <!-- N° Caravana -->
+        <div class="sm:col-span-2">
+          <label class="block text-sm font-black uppercase text-slate-700 mb-1">Número de Caravana / SENASA: *</label>
+          <input type="text" id="newAnimalTag" placeholder="Ej: AR-1050 o TR-05" class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-black text-xl uppercase tracking-wider text-slate-900">
+        </div>
+
+        <!-- Nombre / Apodo -->
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Nombre / Apodo (opcional):</label>
+          <input type="text" id="newAnimalName" placeholder="Ej: Pampero" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-bold">
+        </div>
+
+        <!-- Categoría -->
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Categoría: *</label>
+          <select id="newAnimalCategory" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-bold">
+          </select>
+        </div>
+
+        <!-- Raza -->
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Raza: *</label>
+          <select id="newAnimalBreed" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-bold">
+            <option value="Aberdeen Angus">Aberdeen Angus</option>
+            <option value="Hereford">Hereford</option>
+            <option value="Braford">Braford</option>
+            <option value="Brangus">Brangus</option>
+            <option value="Holando Argentino">Holando Argentino</option>
+            <option value="Limousin">Limousin</option>
+            <option value="Cruza / General">Cruza / General</option>
+          </select>
+        </div>
+
+        <!-- Sexo -->
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Sexo: *</label>
+          <select id="newAnimalGender" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-bold">
+            <option value="macho">Macho (Toro / Novillo)</option>
+            <option value="hembra">Hembra (Vaca / Vaquillona)</option>
+          </select>
+        </div>
+
+        <!-- Lote Asignado -->
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-bold text-slate-600 mb-1">Lote / Rodeo al que pertenece:</label>
+          <select id="newAnimalBatch" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-bold">
+          </select>
+        </div>
+
+        <!-- Peso Inicial -->
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Peso actual (kg):</label>
+          <input type="number" step="0.5" id="newAnimalWeight" placeholder="Ej: 450" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-black text-lg">
+        </div>
+
+        <!-- Chip RFID / Tatuaje -->
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Chip RFID / Tatuaje:</label>
+          <input type="text" id="newAnimalRfid" placeholder="Ej: RFID-982005" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-medium">
+        </div>
+
+        <!-- Estado Reproductivo (Funcionalidad 4) -->
+        <div class="sm:col-span-2 bg-purple-50/70 p-3.5 rounded-2xl border border-purple-200 space-y-3">
+          <div class="flex items-center justify-between">
+            <label class="block text-xs font-black uppercase text-purple-900">Estado Reproductivo:</label>
+            <span class="text-[10px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">Calculadora Gestacional Bovina</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Condición Actual:</label>
+              <select id="newAnimalReproStatus" onchange="onNewAnimalReproChange()" class="w-full p-2.5 bg-white border-2 border-purple-300 rounded-xl font-bold text-sm">
+                <option value="normal">Normal / Vacía</option>
+                <option value="en_celo">❤️ En Celo (Apta servicio)</option>
+                <option value="prenada">🤰 Preñada / En Gestación</option>
+                <option value="lactando">🍼 Lactando / Al Pie</option>
+              </select>
+            </div>
+
+            <div id="newAnimalInseminationBox" class="hidden">
+              <label class="block text-[11px] font-bold text-purple-900 mb-1">Fecha de Servicio / Inseminación:</label>
+              <input type="date" id="newAnimalInseminationDate" oninput="calcNewAnimalGestational()" class="w-full p-2.5 bg-white border-2 border-purple-300 rounded-xl font-bold text-sm">
+            </div>
+          </div>
+
+          <!-- Cuadro de Parto y Previsión Gestacional -->
+          <div id="newAnimalCalvingBox" class="hidden space-y-2 pt-1 border-t border-purple-200">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-purple-900 mb-1">Fecha Estimada Parto (+283 días):</label>
+                <input type="date" id="newAnimalCalvingDate" oninput="calcNewAnimalFromCalving()" class="w-full p-2.5 bg-white border-2 border-purple-300 rounded-xl font-bold text-sm">
+              </div>
+              <div class="flex flex-col justify-center">
+                <span id="newAnimalGestationDaysText" class="text-xs font-black text-purple-950 block">Días de Gestación: 0 / 283d</span>
+                <div class="w-full bg-purple-200 h-2.5 rounded-full overflow-hidden mt-1">
+                  <div id="newAnimalGestationBar" class="bg-purple-600 h-full rounded-full transition-all" style="width: 0%"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Hitos calculados en vivo -->
+            <div class="grid grid-cols-2 gap-2 text-[11px] font-bold text-purple-900 pt-1">
+              <div class="bg-white p-2 rounded-lg border border-purple-200">
+                <span>🩺 Tacto / Eco (+45d):</span>
+                <span id="newAnimalTactoPreview" class="block font-black text-purple-950">-</span>
+              </div>
+              <div class="bg-white p-2 rounded-lg border border-purple-200">
+                <span>🥛 Secado de Ubre (+223d):</span>
+                <span id="newAnimalDryingPreview" class="block font-black text-purple-950">-</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Objetivo y Proyección de Faena (Funcionalidad 6) -->
+        <div class="sm:col-span-2 bg-amber-50/70 p-3.5 rounded-2xl border border-amber-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label class="block text-xs font-black uppercase text-amber-900">🎯 Proyección de Crecimiento hacia Faena:</label>
+            <span class="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">Estimador en Vivo</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-[11px] font-bold text-slate-700">Peso Objetivo de Faena (kg):</label>
+                <div class="flex space-x-1">
+                  <button type="button" onclick="setNewAnimalTargetWeight(380)" class="text-[10px] px-1.5 py-0.5 bg-amber-200 hover:bg-amber-300 font-bold rounded">380k</button>
+                  <button type="button" onclick="setNewAnimalTargetWeight(420)" class="text-[10px] px-1.5 py-0.5 bg-amber-200 hover:bg-amber-300 font-bold rounded">420k</button>
+                  <button type="button" onclick="setNewAnimalTargetWeight(460)" class="text-[10px] px-1.5 py-0.5 bg-amber-200 hover:bg-amber-300 font-bold rounded">460k</button>
+                </div>
+              </div>
+              <input type="number" step="5" id="newAnimalTargetWeight" value="420" oninput="calcNewAnimalSlaughterProjection()" class="w-full p-2.5 bg-white border-2 border-amber-300 rounded-xl font-black text-slate-900">
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-amber-900 mb-1">Fecha Programada / Estimada de Salida:</label>
+              <input type="date" id="newAnimalSlaughterDate" class="w-full p-2.5 bg-white border-2 border-amber-300 rounded-xl font-bold text-sm">
+            </div>
+          </div>
+
+          <div id="newAnimalSlaughterPreview" class="bg-white p-2.5 rounded-xl border border-amber-200 text-xs text-amber-950 font-bold flex items-center space-x-2">
+            <span>📈</span>
+            <span id="newAnimalSlaughterPreviewText">Completa el peso actual para calcular la fecha de llegada a faena.</span>
+          </div>
+        </div>
+
+        <!-- Notas -->
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-bold text-slate-600 mb-1">Observaciones / Pedigree:</label>
+          <input type="text" id="newAnimalNotes" placeholder="Ej: Hijo de Toro Campeón. Caravana amarilla en oreja izquierda." class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-700">
+        </div>
+      </div>
+
+      <div class="flex space-x-3 pt-2">
+        <button onclick="closeModal('newAnimalModal')" class="flex-1 py-3.5 bg-slate-100 font-bold rounded-xl text-slate-700">Cancelar</button>
+        <button onclick="submitNewAnimal()" class="flex-1 py-3.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl shadow">Guardar Caravana</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Ficha Completa del Animal e Historial -->
+  <div id="animalCardModal" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-3 sm:p-4 hidden">
+    <div class="bg-white rounded-3xl p-5 sm:p-7 max-w-2xl w-full shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto border-2 border-slate-300 printable-receipt">
+      
+      <!-- Encabezado de la Ficha -->
+      <div class="flex items-start justify-between border-b-2 border-slate-200 pb-4">
+        <div class="flex items-center space-x-3">
+          <div class="ear-tag-badge text-xl sm:text-2xl px-3 py-1.5 shadow">
+            <span>🏷️</span>
+            <span id="cardAnimalTag">AR-0000</span>
+          </div>
+          <div>
+            <h3 id="cardAnimalName" class="text-xl font-black text-slate-900 leading-tight">Nombre del Animal</h3>
+            <p id="cardAnimalBreedGender" class="text-xs sm:text-sm font-bold text-slate-500">Aberdeen Angus • Macho</p>
+          </div>
+        </div>
+        <div class="flex items-center space-x-2 no-print">
+          <button onclick="window.print()" class="p-2 sm:px-3 sm:py-1.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-bold text-slate-700 flex items-center space-x-1" title="Imprimir ficha">
+            <i data-lucide="printer" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Imprimir</span>
+          </button>
+          <button onclick="closeModal('animalCardModal')" class="p-2 text-slate-400 hover:text-slate-700 text-xl font-black">✕</button>
+        </div>
+      </div>
+
+      <!-- Cuadros Resumen de Datos Clave -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
+        <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+          <span class="text-[10px] font-bold text-slate-500 uppercase block">Categoría</span>
+          <span id="cardAnimalCategory" class="text-xs sm:text-sm font-black text-slate-800 truncate block">-</span>
+        </div>
+        <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+          <span class="text-[10px] font-bold text-slate-500 uppercase block">Peso Actual</span>
+          <span id="cardAnimalWeight" class="text-base sm:text-lg font-black text-slate-900">0 kg</span>
+        </div>
+        <!-- Funcionalidad 1: Ganancia Diaria de Peso (GDP) -->
+        <div class="bg-emerald-50 p-2.5 rounded-xl border border-emerald-300">
+          <span class="text-[10px] font-bold text-emerald-800 uppercase block">Ganancia Diaria (GDP)</span>
+          <span id="cardAnimalGdp" class="text-base sm:text-lg font-black text-emerald-700">-</span>
+          <span id="cardAnimalGdpBadge" class="text-[10px] font-black text-emerald-800 block truncate">-</span>
+        </div>
+        <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+          <span class="text-[10px] font-bold text-slate-500 uppercase block">Potrero</span>
+          <span id="cardAnimalPaddock" class="text-xs sm:text-sm font-black text-slate-800 truncate block">-</span>
+        </div>
+        <div class="col-span-2 sm:col-span-1 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+          <span class="text-[10px] font-bold text-slate-500 uppercase block">Lote / Rodeo</span>
+          <span id="cardAnimalBatch" class="text-xs sm:text-sm font-black text-slate-800 truncate block">-</span>
+        </div>
+      </div>
+
+      <!-- Estado Sanitario / Carencia -->
+      <div id="cardAnimalHealthBanner" class="p-3.5 rounded-xl border-2 flex items-center space-x-3">
+        <!-- Renderizado dinámico -->
+      </div>
+
+      <!-- PANEL 1: Calculadora Gestacional y Reproductiva (Funcionalidad 4) -->
+      <div class="bg-gradient-to-r from-purple-50 via-slate-50 to-purple-50/40 border-2 border-purple-200 rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div class="flex items-center justify-between border-b border-purple-200 pb-2.5">
+          <span class="text-xs sm:text-sm font-black uppercase text-purple-950 tracking-wide flex items-center space-x-2">
+            <span class="text-xl">🤰</span>
+            <span>Calculadora Gestacional Bovina</span>
+          </span>
+          <span id="cardReproStatusBadge" class="text-xs font-black px-2.5 py-0.5 rounded-full bg-purple-200 text-purple-900">
+            Normal
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Estado Reproductivo:</label>
+            <select id="cardEditReproStatus" onchange="onCardEditReproChange()" class="w-full p-2.5 bg-white border-2 border-purple-300 rounded-xl font-bold text-sm">
+              <option value="normal">Normal / Vacía</option>
+              <option value="en_celo">❤️ En Celo (Apta)</option>
+              <option value="prenada">🤰 Preñada / Gestación</option>
+              <option value="lactando">🍼 Lactando / Al Pie</option>
+            </select>
+          </div>
+
+          <div id="cardInseminationFieldBox">
+            <label class="block text-xs font-bold text-purple-900 mb-1">Fecha Inseminación / Salto:</label>
+            <input type="date" id="cardEditInseminationDate" oninput="calcCardGestational()" class="w-full p-2.5 bg-white border-2 border-purple-300 rounded-xl font-bold text-sm">
+            <span id="cardInseminationHelp" class="text-[10px] text-purple-700 font-semibold block mt-0.5">Calcula fechas de tacto, secado y parto</span>
+          </div>
+
+          <div id="cardCalvingFieldBox">
+            <label class="block text-xs font-bold text-purple-900 mb-1">Fecha Estimada Parto (+283d):</label>
+            <input type="date" id="cardEditCalvingDate" oninput="calcCardFromCalving()" class="w-full p-2.5 bg-purple-50/70 border-2 border-purple-300 rounded-xl font-bold text-sm">
+            <span id="cardCalvingCountdownDisplay" class="text-[11px] font-bold text-purple-700 block mt-0.5">-</span>
+          </div>
+        </div>
+
+        <!-- Widget Gestacional Interactivo -->
+        <div id="cardGestationalWidget" class="hidden bg-white/90 p-3.5 rounded-xl border border-purple-200 space-y-2.5 shadow-xs">
+          <div class="flex justify-between items-center text-xs">
+            <span class="font-black text-purple-950 flex items-center gap-1.5">
+              <span>🧬</span>
+              <span id="cardGestationalTrimester">1er Tercio de Gestación</span>
+            </span>
+            <span id="cardGestationalProgressLabel" class="font-black text-purple-800 bg-purple-100 px-2.5 py-0.5 rounded-full text-[11px]">
+              Día 0 de 283 (0%)
+            </span>
+          </div>
+
+          <!-- Barra de Progreso de Gestación -->
+          <div class="w-full bg-purple-100 h-3 rounded-full overflow-hidden p-0.5 border border-purple-200">
+            <div id="cardGestationalProgressBar" class="bg-gradient-to-r from-purple-500 to-indigo-600 h-full rounded-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+
+          <!-- Hitos Veterinarios Automáticos -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-xs">
+            <div class="bg-slate-50 p-2 rounded-lg border border-slate-200">
+              <span class="text-[10px] uppercase font-bold text-slate-500 block">🩺 Tacto / Ecografía (+45d)</span>
+              <span id="cardTactoDate" class="font-black text-slate-800 block">-</span>
+              <span id="cardTactoBadge" class="text-[10px] font-bold text-slate-600 block">-</span>
+            </div>
+            <div class="bg-slate-50 p-2 rounded-lg border border-slate-200">
+              <span class="text-[10px] uppercase font-bold text-slate-500 block">🥛 Secado de Ubre (+223d)</span>
+              <span id="cardDryingDate" class="font-black text-slate-800 block">-</span>
+              <span id="cardDryingBadge" class="text-[10px] font-bold text-slate-600 block">-</span>
+            </div>
+            <div class="bg-purple-50 p-2 rounded-lg border border-purple-200">
+              <span class="text-[10px] uppercase font-bold text-purple-700 block">🐣 Ventana de Parto (+283d)</span>
+              <span id="cardCalvingWindowDate" class="font-black text-purple-950 block">-</span>
+              <span id="cardCalvingWindowBadge" class="text-[10px] font-black text-purple-800 block">-</span>
+            </div>
+          </div>
+
+          <!-- Alerta de Maternidad Inminente (<= 25 días) -->
+          <div id="cardMaternityAlertBox" class="hidden p-2.5 bg-rose-100 border border-rose-300 rounded-xl text-rose-950 text-xs font-black flex items-center space-x-2">
+            <span class="text-lg">🚨</span>
+            <span id="cardMaternityAlertText">¡Pre-parto inminente! Mudar de inmediato al potrero de maternidad para asistencia.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- PANEL 2: Proyector de Crecimiento y Fecha Estimada de Faena (Funcionalidad 6) -->
+      <div class="bg-gradient-to-r from-amber-50 via-slate-50 to-emerald-50/40 border-2 border-amber-200 rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div class="flex items-center justify-between border-b border-amber-200 pb-2.5">
+          <span class="text-xs sm:text-sm font-black uppercase text-amber-950 tracking-wide flex items-center space-x-2">
+            <span class="text-xl">🎯</span>
+            <span>Proyector de Crecimiento y Salida a Faena</span>
+          </span>
+          <span id="cardSlaughterReadyBadge" class="text-xs font-black px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-950">
+            En Engorde
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <div class="flex justify-between items-center mb-1">
+              <label class="text-xs font-bold text-slate-700">Peso Objetivo de Faena (kg):</label>
+              <div class="flex space-x-1">
+                <button type="button" onclick="setCardTargetWeight(380)" class="text-[10px] px-1.5 py-0.5 bg-amber-200 hover:bg-amber-300 font-bold rounded">380k (Consumo)</button>
+                <button type="button" onclick="setCardTargetWeight(420)" class="text-[10px] px-1.5 py-0.5 bg-amber-200 hover:bg-amber-300 font-bold rounded">420k (Novillito)</button>
+                <button type="button" onclick="setCardTargetWeight(460)" class="text-[10px] px-1.5 py-0.5 bg-amber-200 hover:bg-amber-300 font-bold rounded">460k (Pesado)</button>
+              </div>
+            </div>
+            <input type="number" step="5" id="cardEditTargetWeight" oninput="updateCardSlaughterProjection()" class="w-full p-2.5 bg-white border-2 border-amber-300 rounded-xl font-black text-slate-900 text-lg">
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-amber-900 mb-1">Fecha Programada / Estimada de Faena:</label>
+            <input type="date" id="cardEditSlaughterDate" oninput="updateCardSlaughterCountdown()" class="w-full p-2.5 bg-white border-2 border-amber-300 rounded-xl font-bold text-sm">
+            <span id="cardSlaughterCountdownDisplay" class="text-[11px] font-bold text-amber-800 block mt-0.5">-</span>
+          </div>
+        </div>
+
+        <!-- Widget Proyector de Peso hacia Faena -->
+        <div id="cardSlaughterWidget" class="bg-white/90 p-3.5 rounded-xl border border-amber-200 space-y-3 shadow-xs">
+          <div class="flex justify-between items-center text-xs">
+            <span class="font-black text-slate-800">
+              Progreso hacia el peso objetivo: <span id="cardCurrentVsTargetWeightText" class="text-amber-900 font-black">330 kg de 420 kg</span>
+            </span>
+            <span id="cardSlaughterProgressPct" class="font-black text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full text-xs">
+              78%
+            </span>
+          </div>
+
+          <!-- Barra de Peso -->
+          <div class="w-full bg-slate-100 h-3.5 rounded-full overflow-hidden p-0.5 border border-slate-200">
+            <div id="cardSlaughterProgressBar" class="bg-gradient-to-r from-amber-500 to-emerald-600 h-full rounded-full transition-all duration-500" style="width: 78%"></div>
+          </div>
+
+          <!-- Métricas de Proyección -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+            <div class="bg-slate-50 p-2 rounded-lg border border-slate-200">
+              <span class="text-[10px] uppercase font-bold text-slate-400 block">Kilos Faltantes</span>
+              <span id="cardSlaughterKgLeft" class="font-black text-slate-900 text-sm">90.0 kg</span>
+            </div>
+            <div class="bg-slate-50 p-2 rounded-lg border border-slate-200">
+              <span class="text-[10px] uppercase font-bold text-slate-400 block">Ritmo Ganancia (GDP)</span>
+              <span id="cardSlaughterGdpRate" class="font-black text-emerald-700 text-sm">+0.75 kg/d</span>
+            </div>
+            <div class="bg-slate-50 p-2 rounded-lg border border-slate-200">
+              <span class="text-[10px] uppercase font-bold text-slate-400 block">Días Estimados</span>
+              <span id="cardSlaughterDaysLeft" class="font-black text-amber-800 text-sm">~120 días</span>
+            </div>
+            <div class="bg-amber-50 p-2 rounded-lg border border-amber-200">
+              <span class="text-[10px] uppercase font-bold text-amber-800 block">Fecha Proyectada</span>
+              <span id="cardSlaughterDateProj" class="font-black text-amber-950 text-xs truncate block">15/03/2027</span>
+            </div>
+          </div>
+
+          <!-- Simulador de Aumento de Ración / Suplementación -->
+          <div class="bg-slate-50/80 p-2.5 rounded-xl border border-slate-200 text-xs space-y-1.5">
+            <div class="flex justify-between items-center">
+              <span class="font-bold text-slate-700 flex items-center gap-1">
+                <span>⚡</span>
+                <span>Simulador de Dieta / Suplementación:</span>
+              </span>
+              <span id="cardSimGdpDisplay" class="font-black text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded text-[11px]">+1.00 kg/día</span>
+            </div>
+            <div class="flex items-center space-x-3">
+              <input type="range" id="cardSimGdpSlider" min="0.4" max="1.6" step="0.05" value="1.0" oninput="onCardSimGdpChange()" class="flex-1 accent-emerald-600 cursor-pointer">
+            </div>
+            <p id="cardSimResultText" class="text-[11px] text-slate-600 font-semibold italic">
+              Con suplementación a +1.00 kg/d, alcanzarás el peso 30 días antes.
+            </p>
+          </div>
+
+          <!-- Cartel de Felicitaciones si ya alcanzó el peso -->
+          <div id="cardSlaughterReadyBox" class="hidden p-3 bg-emerald-100 border-2 border-emerald-500 rounded-xl text-emerald-950 font-black text-xs flex items-center space-x-2">
+            <span class="text-xl">🎉</span>
+            <span>¡Objetivo Cumplido! El animal superó el peso de faena y está listo para cargar en camión.</span>
+          </div>
+        </div>
+
+        <div class="pt-1 flex justify-end no-print">
+          <button onclick="saveCardAnimalReproStatus()" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm rounded-xl shadow transition active:scale-95 flex items-center space-x-2">
+            <span>💾 Guardar Estado Reproductivo y Faena</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Historial de Pesajes con Botón para Agregar -->
+      <div class="space-y-3">
+        <div class="flex justify-between items-center">
+          <h4 class="font-black text-slate-900 text-sm sm:text-base flex items-center space-x-2">
+            <span>⚖️</span>
+            <span>Evolución de Peso (Controles en Manga)</span>
+          </h4>
+          <button onclick="openAnimalWeighFromCard()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-lg no-print">
+            + Registrar Pesaje
+          </button>
+        </div>
+
+        <!-- Curva Gráfica Interactiva (Chart.js - Opción 1) -->
+        <div id="cardAnimalChartContainer" class="bg-slate-50 p-3 rounded-2xl border border-slate-200">
+          <div class="flex justify-between items-center mb-1.5">
+            <span class="text-[11px] font-black text-slate-600 uppercase flex items-center gap-1">
+              <span>📈</span>
+              <span>Curva de Ganancia de Peso</span>
+            </span>
+            <span id="cardChartGdpNotice" class="text-[11px] font-black text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+              GDP: +0.51 kg/d
+            </span>
+          </div>
+          <div class="relative h-40 w-full">
+            <canvas id="cardAnimalWeightChart"></canvas>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full text-left text-xs sm:text-sm">
+            <thead class="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+              <tr>
+                <th class="py-2 px-3">Fecha</th>
+                <th class="py-2 px-3">Peso</th>
+                <th class="py-2 px-3">Variación (Δkg)</th>
+                <th class="py-2 px-3">Ganancia Diaria (GDP)</th>
+                <th class="py-2 px-3">Operario / Notas</th>
+              </tr>
+            </thead>
+            <tbody id="cardAnimalWeighingsBody" class="divide-y divide-slate-100">
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Historial de Vacunación / Sanidad -->
+      <div class="space-y-2">
+        <h4 class="font-black text-slate-900 text-sm sm:text-base flex items-center space-x-2">
+          <span>💉</span>
+          <span>Tratamientos Sanitarios y Vacunas del Lote</span>
+        </h4>
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full text-left text-xs sm:text-sm">
+            <thead class="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+              <tr>
+                <th class="py-2 px-3">Fecha</th>
+                <th class="py-2 px-3">Remedio / Vacuna</th>
+                <th class="py-2 px-3">Dosis</th>
+                <th class="py-2 px-3">Carencia (Días)</th>
+              </tr>
+            </thead>
+            <tbody id="cardAnimalVaccinesBody" class="divide-y divide-slate-100">
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Notas adicionales -->
+      <div id="cardAnimalNotesBox" class="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs text-slate-600">
+        <span class="font-bold text-slate-800 uppercase block mb-1">Observaciones Generales:</span>
+        <p id="cardAnimalNotesText">-</p>
+      </div>
+
+      <div class="pt-2 no-print">
+        <button onclick="closeModal('animalCardModal')" class="w-full py-3 bg-slate-900 text-white font-bold rounded-xl">Cerrar Ficha</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: Registrar Pesaje Rápido con Cálculo en Vivo de GDP -->
+  <div id="animalWeighModal" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 border-2 border-emerald-300">
+      <div class="flex items-center space-x-3 text-emerald-800">
+        <span class="text-3xl">⚖️</span>
+        <div>
+          <h3 class="font-black text-xl text-slate-900">Registrar Pesaje</h3>
+          <p id="weighAnimalTagNotice" class="text-xs font-bold text-emerald-700">Caravana: -</p>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-sm font-bold text-slate-700 mb-1">Nuevo Peso (kg): *</label>
+        <input type="number" step="0.5" id="weighInputKg" oninput="onWeighInputChange()" min="1" placeholder="Ej: 465" class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-black text-3xl text-slate-900 focus:border-emerald-500 outline-none">
+      </div>
+
+      <!-- Cálculo en tiempo real de GDP en Manga -->
+      <div id="weighLivePreview" class="hidden bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-3 space-y-1">
+        <div class="flex justify-between items-center">
+          <span class="text-xs font-bold text-emerald-900 uppercase">Cálculo de Ganancia de Peso:</span>
+          <span id="weighPreviewGdpLevel" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-900 uppercase">Óptimo</span>
+        </div>
+        <div class="flex justify-between items-baseline">
+          <span id="weighPreviewDiff" class="text-sm font-black text-slate-800">+0.0 kg</span>
+          <span id="weighPreviewGdp" class="text-lg font-black text-emerald-700">+0.00 kg/día</span>
+        </div>
+        <p id="weighPreviewDesc" class="text-[11px] text-emerald-700 font-medium">Comparado con el último pesaje de 0 kg</p>
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">Operario de Manga:</label>
+        <input type="text" id="weighOperator" placeholder="Ej: Juan Gómez" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-semibold">
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">Observaciones:</label>
+        <input type="text" id="weighNotes" placeholder="Ej: Control previo a cambio de potrero" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-medium">
+      </div>
+
+      <div class="flex space-x-3 pt-2">
+        <button onclick="closeModal('animalWeighModal')" class="flex-1 py-3.5 bg-slate-100 font-bold rounded-xl text-slate-700">Cancelar</button>
+        <button onclick="submitAnimalWeighing()" class="flex-1 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow">Guardar Peso</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 4: Constancia Oficial de Carga y Remito de Traslado de Hacienda -->
+  <div id="dispatchReceiptModal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-2 sm:p-4 hidden">
+    <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-3xl w-full shadow-2xl space-y-5 max-h-[95vh] overflow-y-auto border-2 border-slate-300 printable-receipt">
+      
+      <!-- Encabezado Oficial -->
+      <div class="border-b-4 border-slate-900 pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div>
+          <span class="text-xs font-black tracking-widest uppercase text-slate-500 block">REPÚBLICA ARGENTINA • SISTEMA INTEGRAL GANADERO</span>
+          <h2 class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">ESTANCIA SANTA MARÍA</h2>
+          <p class="text-xs font-bold text-slate-600">Ruta Nac. 5 Km 240, 9 de Julio, Buenos Aires</p>
+          <p class="text-[11px] font-mono font-bold text-slate-500">RENSPA: 01.234.0.01234/00 • CUIT: 30-71123456-9</p>
+        </div>
+        <div class="text-left sm:text-right bg-slate-100 p-3 rounded-2xl border-2 border-slate-300">
+          <span class="text-xs font-bold text-slate-500 uppercase block">Guía de Carga / Remito</span>
+          <span id="receiptDispatchNumber" class="text-lg sm:text-xl font-mono font-black text-slate-900">GUIA-2026-0001</span>
+          <span id="receiptDate" class="text-xs font-bold text-slate-600 block">Fecha: --/--/----</span>
+        </div>
+      </div>
+
+      <!-- Título del Documento -->
+      <div class="text-center py-1 bg-slate-900 text-white rounded-lg">
+        <h3 class="text-sm sm:text-base font-black tracking-wider uppercase">CONSTANCIA OFICIAL DE CARGA Y TRASLADO DE HACIENDA</h3>
+      </div>
+
+      <!-- 1. Datos del Transporte y Chofer -->
+      <div class="border-2 border-slate-300 rounded-2xl p-4 bg-slate-50/60 space-y-2">
+        <span class="text-xs font-black uppercase text-slate-700 tracking-wider block">1. Datos del Transporte y Conductor</span>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-semibold">
+          <div>
+            <span class="text-slate-400 block text-[10px] uppercase font-bold">Empresa de Transporte:</span>
+            <span id="receiptTransport" class="font-black text-slate-900 text-sm block">-</span>
+          </div>
+          <div>
+            <span class="text-slate-400 block text-[10px] uppercase font-bold">Conductor / Chofer:</span>
+            <span id="receiptDriver" class="font-black text-slate-900 text-sm block">-</span>
+          </div>
+          <div>
+            <span class="text-slate-400 block text-[10px] uppercase font-bold">DNI Chofer:</span>
+            <span id="receiptDni" class="font-black text-slate-900 text-sm block">-</span>
+          </div>
+          <div>
+            <span class="text-slate-400 block text-[10px] uppercase font-bold">Patente Camión:</span>
+            <span id="receiptPlate" class="font-mono font-black text-slate-900 text-base bg-amber-100 px-2 py-0.5 rounded border border-amber-300 inline-block">-</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Origen, Destino y Detalle de Hacienda -->
+      <div class="border-2 border-slate-300 rounded-2xl p-4 space-y-3">
+        <span class="text-xs font-black uppercase text-slate-700 tracking-wider block">2. Detalle de la Carga de Hacienda</span>
+        
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+            <span class="text-slate-400 font-bold block text-[10px] uppercase">Origen de la Carga:</span>
+            <span id="receiptOrigin" class="font-black text-slate-800 text-sm">Potrero El Bajo (Rodeo Vacas)</span>
+          </div>
+          <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+            <span class="text-slate-400 font-bold block text-[10px] uppercase">Destino del Traslado:</span>
+            <span id="receiptDestination" class="font-black text-blue-900 text-sm">Frigorífico Rioplatense - Gral Pacheco</span>
+          </div>
+        </div>
+
+        <!-- Tabla de Totales de Hacienda -->
+        <table class="w-full text-center border-2 border-slate-300 rounded-xl overflow-hidden text-sm">
+          <thead class="bg-slate-900 text-white font-black text-xs uppercase">
+            <tr>
+              <th class="py-2 px-3">Categoría</th>
+              <th class="py-2 px-3">Total Cabezas</th>
+              <th class="py-2 px-3">Peso Promedio</th>
+              <th class="py-2 px-3">Peso Total Bruto Estimado</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 font-bold bg-white">
+            <tr>
+              <td id="receiptCategory" class="py-3 px-3 text-slate-900 font-black">-</td>
+              <td id="receiptHeads" class="py-3 px-3 text-2xl font-black text-slate-900">0</td>
+              <td id="receiptAvgWeight" class="py-3 px-3 text-lg font-black text-slate-700">0 kg</td>
+              <td id="receiptTotalWeight" class="py-3 px-3 text-2xl font-black text-emerald-800">0 kg</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 3. Certificación Sanitaria y Declaración Jurada de Carencia -->
+      <div id="receiptHealthDeclarationBox" class="border-2 border-slate-300 rounded-2xl p-4 bg-slate-50 space-y-1.5">
+        <span class="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center space-x-1.5">
+          <span>🛡️</span>
+          <span>3. Declaración Jurada Sanitaria y Período de Carencia Farmacológica</span>
+        </span>
+        <p id="receiptHealthText" class="text-xs text-slate-700 leading-relaxed font-medium">
+          Se certifica que la tropa arriba detallada no presenta síntomas clínicos de enfermedades infectocontagiosas ni ectoparasitarias. Se ha cumplido con los tiempos de retiro y carencia de los productos veterinarios aplicados, según la normativa vigente de SENASA.
+        </p>
+      </div>
+
+      <!-- Observaciones -->
+      <div class="text-xs text-slate-600 bg-slate-100 p-2.5 rounded-xl border border-slate-200">
+        <span class="font-bold uppercase text-[10px] text-slate-500 block">Observaciones / Precintos:</span>
+        <span id="receiptNotesText" class="font-semibold">-</span>
+      </div>
+
+      <!-- 4. Cuadro de Firmas Oficiales -->
+      <div class="grid grid-cols-2 gap-8 pt-8 pb-4 text-center text-xs">
+        <div class="border-t-2 border-slate-800 pt-2">
+          <span id="receiptOperatorSign" class="font-black text-slate-900 block text-sm">Juan Gómez</span>
+          <span class="text-slate-500 font-bold block">Responsable de Establecimiento / Despachante</span>
+          <span class="text-[10px] text-slate-400">Firma y Aclaración</span>
+        </div>
+        <div class="border-t-2 border-slate-800 pt-2">
+          <span id="receiptDriverSign" class="font-black text-slate-900 block text-sm">Carlos Giménez</span>
+          <span class="text-slate-500 font-bold block">Conductor / Transportista Receptor</span>
+          <span class="text-[10px] text-slate-400">Firma y Aclaración</span>
+        </div>
+      </div>
+
+      <!-- Botones de Acción -->
+      <div class="flex space-x-3 pt-3 border-t border-slate-200 no-print">
+        <button onclick="closeModal('dispatchReceiptModal')" class="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 font-bold rounded-xl text-slate-700">Cerrar</button>
+        <button onclick="window.print()" class="flex-1 py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl shadow flex items-center justify-center space-x-2">
+          <i data-lucide="printer" class="w-5 h-5"></i>
+          <span>Imprimir Remito Oficial</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+
+  
+  <!-- Modal 5: Confirmación de Eliminación Masiva de Animales -->
+  <div id="bulkDeleteModal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 border-2 border-rose-300">
+      <div class="flex items-center space-x-3 text-rose-600">
+        <span class="text-3xl">🗑️</span>
+        <div>
+          <h3 class="font-black text-xl text-rose-950">Eliminar Varios Animales</h3>
+          <p id="bulkDeleteCountText" class="text-xs font-bold text-rose-700">Se darán de baja 0 animales seleccionados</p>
+        </div>
+      </div>
+
+      <div class="bg-rose-50 border border-rose-200 p-3.5 rounded-2xl text-xs text-rose-900 space-y-2">
+        <p class="font-medium">
+          Esta acción eliminará de forma permanente las fichas y el historial de trazabilidad de los animales seleccionados.
+        </p>
+        <div>
+          <span class="font-bold text-[11px] uppercase text-slate-500 block mb-1">Caravanas seleccionadas:</span>
+          <div id="bulkDeleteTagsPreview" class="font-mono font-bold text-slate-800 bg-white p-2 rounded-lg border border-rose-200 max-h-24 overflow-y-auto flex flex-wrap gap-1">
+          </div>
+        </div>
+      </div>
+
+      <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-start space-x-2.5">
+        <input type="checkbox" id="bulkDeleteDeductStock" checked class="w-5 h-5 text-rose-600 rounded mt-0.5 cursor-pointer">
+        <label for="bulkDeleteDeductStock" class="text-xs font-bold text-slate-800 cursor-pointer">
+          Restar también estas cabezas del stock físico de los potreros correspondientes
+        </label>
+      </div>
+
+      <div class="flex space-x-3 pt-2">
+        <button onclick="closeModal('bulkDeleteModal')" class="flex-1 py-3.5 bg-slate-100 font-bold rounded-xl text-slate-700">Cancelar</button>
+        <button onclick="confirmBulkDelete()" class="flex-1 py-3.5 bg-rose-600 hover:bg-rose-700 text-white font-black rounded-xl shadow">Eliminar Ahora</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Mensaje Flotante (Toast) -->
   <div id="toast" class="fixed bottom-6 right-6 z-50 bg-slate-950 text-white px-6 py-4 rounded-2xl shadow-2xl flex items-center space-x-3 transition transform translate-y-24 opacity-0 pointer-events-none border-2 border-slate-800">
     <span id="toastEmoji" class="text-2xl">✅</span>
     <span id="toastMsg" class="text-base font-bold">Operación guardada</span>
+  </div>
+
+  <!-- Modal 6: Editar Lote de Hacienda (Opción 14) -->
+  <div id="editBatchModal" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 border-2 border-emerald-300">
+      <div class="flex items-center space-x-3 text-emerald-800">
+        <span class="text-3xl">✏️</span>
+        <div>
+          <h3 class="font-black text-xl text-slate-900">Editar Lote de Vacas</h3>
+          <p class="text-xs text-slate-500 font-medium">Modifica los datos del lote o cámbialo de potrero</p>
+        </div>
+      </div>
+      
+      <input type="hidden" id="editBatchId">
+
+      <div>
+        <label class="block text-sm font-bold text-slate-700 mb-1">Nombre del Lote / Tropa: *</label>
+        <input type="text" id="editBatchName" placeholder="Ej: Terneros Hereford 2026" class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-bold">
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Tipo / Categoría:</label>
+          <select id="editBatchCategory" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-bold">
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Potrero Asignado:</label>
+          <select id="editBatchPaddock" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-bold">
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-sm font-bold text-slate-700 mb-1">Cabezas: *</label>
+          <input type="number" id="editBatchHeadCount" min="0" class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-black text-2xl">
+        </div>
+        <div>
+          <label class="block text-sm font-bold text-slate-700 mb-1">Peso Promedio (kg):</label>
+          <input type="number" step="0.5" id="editBatchAvgWeight" min="0" placeholder="0.0" class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-black text-2xl">
+        </div>
+      </div>
+
+      <div class="flex space-x-3 pt-2">
+        <button onclick="closeModal('editBatchModal')" class="flex-1 py-3.5 bg-slate-100 font-bold rounded-xl text-slate-700">Cancelar</button>
+        <button id="btnSubmitEditBatch" onclick="submitEditBatch()" class="flex-1 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow">Guardar Cambios</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 7: Confirmar Eliminación de Lote (Opción 14) -->
+  <div id="deleteBatchModal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 border-2 border-rose-300">
+      <div class="flex items-center space-x-3 text-rose-600">
+        <span class="text-3xl">⚠️</span>
+        <div>
+          <h3 class="font-black text-xl text-rose-950">Eliminar Lote de Hacienda</h3>
+          <p id="deleteBatchSubtitle" class="text-xs font-bold text-rose-700">Esta acción no se puede deshacer</p>
+        </div>
+      </div>
+
+      <input type="hidden" id="deleteBatchTargetId">
+
+      <div class="bg-rose-50 border border-rose-200 p-4 rounded-2xl text-xs text-rose-900 space-y-2">
+        <p class="font-medium">
+          ¿Estás seguro de que deseas eliminar el lote <strong id="deleteBatchNameText">-</strong> con <strong id="deleteBatchHeadsText">-</strong> cabezas?
+        </p>
+        <p class="text-[11px] text-slate-500 font-normal">
+          Si este lote tiene animales con caravana individual, permanecerán en el sistema desvinculados del lote.
+        </p>
+      </div>
+
+      <div class="flex space-x-3 pt-2">
+        <button onclick="closeModal('deleteBatchModal')" class="flex-1 py-3.5 bg-slate-100 font-bold rounded-xl text-slate-700">Cancelar</button>
+        <button id="btnSubmitDeleteBatch" onclick="confirmDeleteBatch()" class="flex-1 py-3.5 bg-rose-600 hover:bg-rose-700 text-white font-black rounded-xl shadow">Eliminar Lote</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 8: Atajos de Teclado (Opción 8) -->
+  <div id="shortcutsModal" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl space-y-4 border-2 border-slate-300">
+      <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+        <div class="flex items-center space-x-2">
+          <span class="text-2xl">⌨️</span>
+          <div>
+            <h3 class="font-black text-lg text-slate-900">Atajos de Teclado Rápidos</h3>
+            <p class="text-xs text-slate-500 font-medium">Navega y opera más rápido en el campo o la oficina</p>
+          </div>
+        </div>
+        <button onclick="closeModal('shortcutsModal')" class="text-slate-400 hover:text-slate-700 font-black text-lg">✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+          <span class="font-black text-slate-700 uppercase block text-[11px]">Navegación por Pestañas</span>
+          <div class="flex justify-between items-center"><span class="text-slate-600">1. Inicio (Dashboard)</span><span class="kbd-shortcut">1</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">2. Modo Manga (Conteo)</span><span class="kbd-shortcut">2</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">3. Esquema (Croquis)</span><span class="kbd-shortcut">3</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">4. Gráficos</span><span class="kbd-shortcut">4</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">5. Mis Vacas (Lotes)</span><span class="kbd-shortcut">5</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">6. Galpón de Insumos</span><span class="kbd-shortcut">6</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">7. Vacunar / Curar</span><span class="kbd-shortcut">7</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">8. Libro Sanitario</span><span class="kbd-shortcut">8</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">9. Caravanas</span><span class="kbd-shortcut">9</span></div>
+        </div>
+
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+          <span class="font-black text-slate-700 uppercase block text-[11px]">Acciones Rápidas</span>
+          <div class="flex justify-between items-center"><span class="text-slate-600">Crear nuevo registro</span><span class="kbd-shortcut">N</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">Buscar en la pestaña</span><span class="kbd-shortcut">B</span> o <span class="kbd-shortcut">/</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">Cerrar ventana / modal</span><span class="kbd-shortcut">Esc</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">Cambiar Modo Oscuro</span><span class="kbd-shortcut">D</span></div>
+          <div class="flex justify-between items-center"><span class="text-slate-600">Ver esta ayuda</span><span class="kbd-shortcut">?</span></div>
+        </div>
+      </div>
+
+      <div class="pt-2">
+        <button onclick="closeModal('shortcutsModal')" class="w-full py-3 bg-slate-900 text-white font-black text-xs rounded-xl shadow">
+          Entendido, cerrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 9: Configuración de la Estancia / Campo (Opción 15) -->
+  <div id="settingsModal" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 border-2 border-emerald-300">
+      <div class="flex items-center space-x-3 text-emerald-800">
+        <span class="text-3xl">⚙️</span>
+        <div>
+          <h3 class="font-black text-xl text-slate-900">Ajustes del Establecimiento</h3>
+          <p class="text-xs text-slate-500 font-medium">Personaliza el nombre y datos oficiales del campo</p>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Nombre del Establecimiento / Campo: *</label>
+          <input type="text" id="settingEstanciaName" placeholder="Ej: Estancia Santa María" class="w-full p-3 bg-slate-50 border-2 border-slate-300 rounded-xl font-black text-slate-900">
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Ubicación / Dirección:</label>
+          <input type="text" id="settingLocation" placeholder="Ej: Ruta Nac. 5 Km 240, 9 de Julio, Bs. As." class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-800">
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">RENSPA Oficial:</label>
+            <input type="text" id="settingRenspa" placeholder="01.234.0.01234/00" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold text-xs">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">CUIT / CUIT Titular:</label>
+            <input type="text" id="settingCuit" placeholder="30-71123456-9" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold text-xs">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Responsable / Titular por Defecto:</label>
+          <input type="text" id="settingOwner" placeholder="Ej: Juan Gómez" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-800">
+        </div>
+      </div>
+
+      <div class="flex space-x-3 pt-2">
+        <button onclick="closeModal('settingsModal')" class="flex-1 py-3.5 bg-slate-100 font-bold rounded-xl text-slate-700">Cancelar</button>
+        <button onclick="saveEstanciaSettings()" class="flex-1 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow">Guardar Datos</button>
+      </div>
+    </div>
   </div>
 
   <script src="/static/app.js"></script>

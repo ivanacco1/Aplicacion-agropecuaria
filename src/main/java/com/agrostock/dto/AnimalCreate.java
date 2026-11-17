@@ -11,5 +11,10 @@ public record AnimalCreate(
     String birth_date,
     Double weight_kg,
     String rfid_chip,
-    String notes
+    String notes,
+    String reproductive_status,
+    String insemination_date,
+    String expected_calving_date,
+    String slaughter_target_date,
+    Double target_weight_kg
 ) {}

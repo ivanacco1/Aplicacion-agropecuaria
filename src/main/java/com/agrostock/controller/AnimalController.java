@@ -1,7 +1,9 @@
 package com.agrostock.controller;
 
 import com.agrostock.dto.AnimalCreate;
+import com.agrostock.dto.AnimalStatusUpdate;
 import com.agrostock.dto.AnimalWeighing;
+import com.agrostock.dto.BulkAnimalDeleteRequest;
 import com.agrostock.service.AnimalService;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,6 +38,11 @@ public class AnimalController {
         return animalService.createAnimal(dto);
     }
 
+    @PutMapping("/{id}/status")
+    public Map<String, Object> updateAnimalStatus(@PathVariable String id, @RequestBody AnimalStatusUpdate dto) {
+        return animalService.updateStatus(id, dto);
+    }
+
     @PostMapping("/{id}/weigh")
     public Map<String, Object> weighAnimal(@PathVariable String id, @RequestBody AnimalWeighing dto) {
         return animalService.recordWeighing(id, dto);
@@ -44,5 +51,10 @@ public class AnimalController {
     @DeleteMapping("/{id}")
     public Map<String, Object> deleteAnimal(@PathVariable String id) {
         return animalService.deleteAnimal(id);
+    }
+
+    @PostMapping("/bulk-delete")
+    public Map<String, Object> bulkDeleteAnimals(@RequestBody BulkAnimalDeleteRequest dto) {
+        return animalService.bulkDeleteAnimals(dto);
     }
 }

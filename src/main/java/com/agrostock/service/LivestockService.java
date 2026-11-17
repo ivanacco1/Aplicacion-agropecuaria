@@ -2,6 +2,7 @@ package com.agrostock.service;
 
 import com.agrostock.dto.BatchCreate;
 import com.agrostock.dto.BatchMovementRequest;
+import com.agrostock.dto.BatchUpdate;
 import com.agrostock.dto.PaddockCreate;
 import com.agrostock.dto.QuickCounterUpdate;
 import org.springframework.http.HttpStatus;
@@ -49,6 +50,58 @@ public class LivestockService {
             .update();
 
         return Map.of("id", newId, "status", "success");
+    }
+
+    public Map<String, Object> updateBatch(String id, BatchUpdate b) {
+        Optional<Map<String, Object>> existing = jdbcClient.sql("SELECT id, name FROM livestock_batches WHERE id = ?")
+                .param(id)
+                .query()
+                .listOfRows()
+                .stream().findFirst();
+
+        if (existing.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Lote no encontrado");
+        }
+
+        jdbcClient.sql("""
+            UPDATE livestock_batches 
+            SET name = ?, paddock_id = ?, category_id = ?, head_count = ?, average_weight_kg = ?, updated_at = datetime('now', 'localtime')
+            WHERE id = ?
+        """).params(b.name(), b.paddock_id(), b.category_id(), b.head_count(), b.average_weight_kg() != null ? b.average_weight_kg() : 0.0, id)
+            .update();
+
+        return Map.of("id", id, "status", "success", "message", "Lote actualizado correctamente");
+    }
+
+    public Map<String, Object> deleteBatch(String id) {
+        Optional<Map<String, Object>> existing = jdbcClient.sql("SELECT id, name, head_count, paddock_id FROM livestock_batches WHERE id = ?")
+                .param(id)
+                .query()
+                .listOfRows()
+                .stream().findFirst();
+
+        if (existing.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Lote no encontrado");
+        }
+
+        String batchName = (String) existing.get().get("name");
+
+        // 1. Desvincular de remitos/guías
+        jdbcClient.sql("UPDATE dispatch_notes SET batch_id = NULL WHERE batch_id = ?").param(id).update();
+
+        // 2. Desvincular de animales individuales
+        jdbcClient.sql("UPDATE individual_animals SET batch_id = NULL WHERE batch_id = ?").param(id).update();
+
+        // 3. Eliminar eventos de sanidad asociados
+        jdbcClient.sql("DELETE FROM health_events WHERE batch_id = ?").param(id).update();
+
+        // 4. Eliminar movimientos asociados
+        jdbcClient.sql("DELETE FROM livestock_movements WHERE batch_id = ?").param(id).update();
+
+        // 5. Eliminar el lote
+        jdbcClient.sql("DELETE FROM livestock_batches WHERE id = ?").param(id).update();
+
+        return Map.of("id", id, "status", "success", "message", "Lote '" + batchName + "' eliminado correctamente");
     }
 
     public Map<String, Object> updateQuickCounter(QuickCounterUpdate q) {
@@ -179,9 +232,17 @@ public class LivestockService {
 
     public List<Map<String, Object>> getAllPaddocks() {
         List<Map<String, Object>> raw = jdbcClient.sql("""
-            SELECT p.*, COALESCE(SUM(lb.head_count), 0) as total_heads
+            SELECT 
+                p.*, 
+                COALESCE(SUM(lb.head_count), 0) as total_heads,
+                COALESCE(SUM(lb.head_count * CASE 
+                    WHEN lb.average_weight_kg > 0 THEN lb.average_weight_kg 
+                    WHEN lc.average_weight_kg > 0 THEN lc.average_weight_kg 
+                    ELSE 380.0 
+                END), 0.0) as total_weight_kg
             FROM paddocks p
             LEFT JOIN livestock_batches lb ON p.id = lb.paddock_id
+            LEFT JOIN livestock_categories lc ON lb.category_id = lc.id
             GROUP BY p.id
             ORDER BY p.name ASC
         """).query().listOfRows();
@@ -192,6 +253,36 @@ public class LivestockService {
             Map<String, Object> p = new HashMap<>(r);
             String paddockId = (String) r.get("id");
             long heads = ((Number) r.get("total_heads")).longValue();
+            double ha = ((Number) r.get("hectares")).doubleValue();
+            double totalWeight = ((Number) r.get("total_weight_kg")).doubleValue();
+            double totalEv = Math.round((totalWeight / 400.0) * 100.0) / 100.0;
+            double stockingEvHa = ha > 0 ? Math.round((totalEv / ha) * 100.0) / 100.0 : 0.0;
+            double stockingHeadsHa = ha > 0 ? Math.round((heads / ha) * 100.0) / 100.0 : 0.0;
+
+            p.put("total_weight_kg", totalWeight);
+            p.put("total_ev", totalEv);
+            p.put("stocking_ev_ha", stockingEvHa);
+            p.put("stocking_heads_ha", stockingHeadsHa);
+
+            // Carga y Semáforo Técnico Ganadero
+            if (heads == 0) {
+                p.put("stocking_level", "descanso");
+                p.put("stocking_badge", "🌱 0.00 EV/ha (Descanso)");
+                p.put("stocking_desc", "Potrero sin hacienda en descanso forrajero.");
+            } else if (stockingEvHa < 0.40) {
+                p.put("stocking_level", "baja_carga");
+                p.put("stocking_badge", "🟡 " + String.format(Locale.US, "%.2f", stockingEvHa) + " EV/ha (Baja Carga)");
+                p.put("stocking_desc", "Carga holgada / Subutilizado. Admite más cabezas.");
+            } else if (stockingEvHa <= 1.25) {
+                p.put("stocking_level", "optimo");
+                p.put("stocking_badge", "🟢 " + String.format(Locale.US, "%.2f", stockingEvHa) + " EV/ha (Carga Óptima)");
+                p.put("stocking_desc", "Presión de pastoreo equilibrada y sustentable.");
+            } else {
+                p.put("stocking_level", "sobrepastoreo");
+                p.put("stocking_badge", "🔴 " + String.format(Locale.US, "%.2f", stockingEvHa) + " EV/ha (¡Alta Carga!)");
+                p.put("stocking_desc", "¡Alerta sobrepastoreo crítico! Rotar hacienda para cuidar pastura.");
+            }
+
             if (heads > 0) {
                 Optional<String> lastEntry = jdbcClient.sql("""
                     SELECT MAX(movement_date) FROM livestock_movements WHERE destination_paddock_id = ?

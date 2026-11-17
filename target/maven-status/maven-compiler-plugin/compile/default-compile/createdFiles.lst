@@ -1,3 +1,4 @@
+com\agrostock\controller\BackupController.class
 com\agrostock\dto\BatchMovementRequest.class
 com\agrostock\dto\AnimalCreate.class
 com\agrostock\AgroStockApplication.class
@@ -5,11 +6,16 @@ com\agrostock\config\WebConfig.class
 com\agrostock\service\HealthService.class
 com\agrostock\controller\SupplyController.class
 com\agrostock\controller\HealthController.class
+com\agrostock\dto\AnimalStatusUpdate.class
 com\agrostock\dto\PaddockCreate.class
+com\agrostock\service\ReportService.class
 com\agrostock\dto\BatchCreate.class
+com\agrostock\dto\BulkAnimalDeleteRequest.class
 com\agrostock\dto\AnimalWeighing.class
+com\agrostock\dto\BatchUpdate.class
 com\agrostock\service\LivestockService.class
 com\agrostock\controller\LivestockController.class
+com\agrostock\controller\ReportController.class
 com\agrostock\service\AnimalService.class
 com\agrostock\dto\HealthEventCreate.class
 com\agrostock\controller\DispatchController.class

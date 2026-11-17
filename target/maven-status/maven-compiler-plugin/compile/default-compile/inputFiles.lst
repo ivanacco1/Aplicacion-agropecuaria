@@ -10,9 +10,12 @@ E:\Projecto1\src\main\java\com\agrostock\controller\ReportController.java
 E:\Projecto1\src\main\java\com\agrostock\controller\SummaryController.java
 E:\Projecto1\src\main\java\com\agrostock\controller\SupplyController.java
 E:\Projecto1\src\main\java\com\agrostock\dto\AnimalCreate.java
+E:\Projecto1\src\main\java\com\agrostock\dto\AnimalStatusUpdate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\AnimalWeighing.java
 E:\Projecto1\src\main\java\com\agrostock\dto\BatchCreate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\BatchMovementRequest.java
+E:\Projecto1\src\main\java\com\agrostock\dto\BatchUpdate.java
+E:\Projecto1\src\main\java\com\agrostock\dto\BulkAnimalDeleteRequest.java
 E:\Projecto1\src\main\java\com\agrostock\dto\DispatchCreate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\HealthEventCreate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\PaddockCreate.java

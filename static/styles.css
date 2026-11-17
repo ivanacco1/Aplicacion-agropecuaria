@@ -203,6 +203,143 @@ nav::-webkit-scrollbar-thumb {
   50% { opacity: 0.75; }
 }
 
+/* ==================== CROQUIS / MAPA VISUAL 2D DEL CAMPO (OPCIÓN 4) ==================== */
+.croquis-blueprint {
+  background-color: #f8fafc;
+  background-image: 
+    linear-gradient(to right, rgba(203, 213, 225, 0.4) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(203, 213, 225, 0.4) 1px, transparent 1px);
+  background-size: 24px 24px;
+  border: 3px dashed #94a3b8;
+  border-radius: 24px;
+  position: relative;
+  overflow: hidden;
+}
+
+.croquis-wire-fence {
+  border: 2px dashed #64748b;
+  position: relative;
+}
+
+.croquis-tranquera {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #78350f;
+  background: #fef3c7;
+  border: 1px solid #d97706;
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+
+.croquis-plot {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  position: relative;
+  border-radius: 20px;
+  border-width: 2.5px;
+}
+
+.croquis-plot:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 24px -4px rgba(0, 0, 0, 0.12);
+  z-index: 10;
+}
+
+.plot-optimo {
+  background: linear-gradient(145deg, #f0fdf4 0%, #dcfce7 100%);
+  border-color: #22c55e;
+}
+
+.plot-atencion {
+  background: linear-gradient(145deg, #fefce8 0%, #fef9c3 100%);
+  border-color: #eab308;
+}
+
+.plot-sobrepastoreo {
+  background: linear-gradient(145deg, #fff1f2 0%, #ffe4e6 100%);
+  border-color: #f43f5e;
+  animation: pulsePlot 2.5s infinite ease-in-out;
+}
+
+@keyframes pulsePlot {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.4); }
+  50% { box-shadow: 0 0 0 6px rgba(244, 63, 94, 0); }
+}
+
+.plot-descanso {
+  background: linear-gradient(145deg, #f0f9ff 0%, #e0f2fe 100%);
+  border-color: #38bdf8;
+}
+
+.plot-recuperado {
+  background: linear-gradient(145deg, #ecfdf5 0%, #d1fae5 100%);
+  border-color: #10b981;
+}
+
+/* ==================== CALENDARIO Y SEMÁFORO DE TAREAS (OPCIÓN 2) ==================== */
+.calendar-pill.active {
+  background-color: #0f172a !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+}
+
+.task-card {
+  transition: all 0.15s ease-in-out;
+  border-left-width: 5px;
+}
+
+.task-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px -2px rgba(0,0,0,0.08);
+}
+
+.task-urgente {
+  border-left-color: #e11d48;
+  background-color: #fff1f2;
+}
+
+.task-atencion {
+  border-left-color: #d97706;
+  background-color: #fffbeb;
+}
+
+.task-programado {
+  border-left-color: #7c3aed;
+  background-color: #faf5ff;
+}
+
+.task-al_dia {
+  border-left-color: #16a34a;
+  background-color: #f0fdf4;
+}
+
+/* ==================== GANANCIA DIARIA DE PESO (GDP - OPCIÓN 1) ==================== */
+.gdp-badge-excelente {
+  background: #dcfce7;
+  color: #14532d;
+  border: 1.5px solid #86efac;
+}
+
+.gdp-badge-bueno {
+  background: #ccfbf1;
+  color: #115e59;
+  border: 1.5px solid #5eead4;
+}
+
+.gdp-badge-mantenimiento {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1.5px solid #fcd34d;
+}
+
+.gdp-badge-alerta {
+  background: #ffe4e6;
+  color: #9f1239;
+  border: 1.5px solid #fda4af;
+}
+
 /* ==================== IMPRESIÓN OFICIAL (REMITOS / GUÍAS) ==================== */
 @media print {
   body * {
@@ -226,4 +363,206 @@ nav::-webkit-scrollbar-thumb {
   .no-print {
     display: none !important;
   }
+}
+
+/* ==================== MODO OSCURO / NOCTURNO (OPCIÓN 4) ==================== */
+.dark body {
+  background-color: #0b1120 !important;
+  color: #f8fafc !important;
+}
+
+.dark main {
+  background-color: #0b1120 !important;
+}
+
+.dark .agro-card,
+.dark .bg-white {
+  background-color: #1e293b !important;
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+}
+
+.dark .bg-slate-50 {
+  background-color: #0f172a !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+
+.dark .bg-slate-100 {
+  background-color: #1e293b !important;
+  border-color: #475569 !important;
+  color: #e2e8f0 !important;
+}
+
+.dark .bg-slate-200 {
+  background-color: #334155 !important;
+  border-color: #475569 !important;
+  color: #f8fafc !important;
+}
+
+.dark .text-slate-900,
+.dark .text-slate-800 {
+  color: #f8fafc !important;
+}
+
+.dark .text-slate-700,
+.dark .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+.dark .text-slate-500,
+.dark .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+.dark input,
+.dark select,
+.dark textarea {
+  background-color: #0f172a !important;
+  color: #f8fafc !important;
+  border-color: #475569 !important;
+}
+
+.dark input:focus,
+.dark select:focus,
+.dark textarea:focus {
+  border-color: #10b981 !important;
+}
+
+.dark .border-slate-200,
+.dark .border-slate-300 {
+  border-color: #334155 !important;
+}
+
+.dark .border-slate-100 {
+  border-color: #1e293b !important;
+}
+
+.dark table thead tr {
+  background-color: #0f172a !important;
+  color: #94a3b8 !important;
+}
+
+.dark table tbody tr:hover {
+  background-color: #334155 !important;
+}
+
+.dark .divide-slate-200,
+.dark .divide-slate-100 {
+  border-color: #334155 !important;
+}
+
+.dark .croquis-blueprint {
+  background-color: #090e17 !important;
+  border-color: #475569 !important;
+  background-image: 
+    linear-gradient(to right, rgba(71, 85, 105, 0.4) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(71, 85, 105, 0.4) 1px, transparent 1px) !important;
+}
+
+.dark .plot-optimo {
+  background: linear-gradient(145deg, #064e3b 0%, #022c22 100%) !important;
+  border-color: #10b981 !important;
+}
+
+.dark .plot-atencion {
+  background: linear-gradient(145deg, #78350f 0%, #451a03 100%) !important;
+  border-color: #f59e0b !important;
+}
+
+.dark .plot-sobrepastoreo {
+  background: linear-gradient(145deg, #881337 0%, #4c0519 100%) !important;
+  border-color: #f43f5e !important;
+}
+
+.dark .plot-descanso {
+  background: linear-gradient(145deg, #0c4a6e 0%, #082f49 100%) !important;
+  border-color: #38bdf8 !important;
+}
+
+.dark .plot-recuperado {
+  background: linear-gradient(145deg, #064e3b 0%, #065f46 100%) !important;
+  border-color: #34d399 !important;
+}
+
+.dark .task-urgente {
+  background-color: #4c0519 !important;
+  border-left-color: #f43f5e !important;
+}
+
+.dark .task-atencion {
+  background-color: #451a03 !important;
+  border-left-color: #f59e0b !important;
+}
+
+.dark .task-programado {
+  background-color: #3b0764 !important;
+  border-left-color: #c084fc !important;
+}
+
+.dark .task-al_dia {
+  background-color: #052e16 !important;
+  border-left-color: #22c55e !important;
+}
+
+.dark .modal-content,
+.dark .modal-backdrop > div {
+  background-color: #1e293b !important;
+  color: #f8fafc !important;
+  border-color: #475569 !important;
+}
+
+/* ==================== SKELETONS Y LOADING (OPCIÓN 12) ==================== */
+@keyframes skeletonPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.skeleton-box {
+  animation: skeletonPulse 1.6s ease-in-out infinite;
+  background-color: #e2e8f0;
+  border-radius: 12px;
+}
+
+.dark .skeleton-box {
+  background-color: #334155;
+}
+
+/* ==================== TECLAS Y ATAJOS (OPCIÓN 8) ==================== */
+.kbd-shortcut {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 2px 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 6px;
+  background-color: #f1f5f9;
+  border: 1.5px solid #cbd5e1;
+  box-shadow: 0 1px 0 #94a3b8;
+  color: #0f172a;
+}
+
+.dark .kbd-shortcut {
+  background-color: #0f172a;
+  border-color: #475569;
+  box-shadow: 0 1px 0 #1e293b;
+  color: #f8fafc;
+}
+
+/* ==================== ESTADOS VACÍOS (OPCIÓN 15) ==================== */
+.empty-state-box {
+  padding: 2.5rem 1rem;
+  text-align: center;
+  border-radius: 18px;
+  border: 2px dashed #cbd5e1;
+  background-color: #f8fafc;
+}
+
+.dark .empty-state-box {
+  border-color: #334155;
+  background-color: #0f172a;
 }
