@@ -201,7 +201,22 @@ function downloadBackupDb() {
 // ==================== NAVEGACIÓN ENTRE PESTAÑAS ====================
 
 function switchTab(tabName) {
+  // Ocultar todas las vistas
   document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+
+  // Desactivar items de la sidebar desktop
+  document.querySelectorAll('.sidebar-nav-item').forEach(el => {
+    el.classList.remove('bg-emerald-500/10', 'text-emerald-600', 'dark:text-emerald-400', 'font-bold', 'border-r-4', 'border-emerald-500');
+    el.classList.add('text-slate-600', 'dark:text-slate-300');
+  });
+
+  // Desactivar items de la bottom bar móvil
+  document.querySelectorAll('.mobile-bottom-nav-item').forEach(el => {
+    el.classList.remove('text-emerald-600', 'dark:text-emerald-400', 'font-bold');
+    el.classList.add('text-slate-500', 'dark:text-slate-400');
+  });
+
+  // Retrocompatibilidad con .nav-tab
   document.querySelectorAll('.nav-tab').forEach(el => {
     el.classList.remove('border-emerald-400', 'text-white');
     el.classList.add('border-transparent', 'text-emerald-200');
@@ -209,12 +224,43 @@ function switchTab(tabName) {
 
   const targetView = document.getElementById(`view-${tabName}`);
   const targetTab = document.getElementById(`tab-${tabName}`);
+  const targetMobileTab = document.getElementById(`mobile-tab-${tabName}`);
 
   if (targetView) targetView.classList.remove('hidden');
   if (targetTab) {
-    targetTab.classList.add('border-emerald-400', 'text-white');
-    targetTab.classList.remove('border-transparent', 'text-emerald-200');
+    targetTab.classList.add('bg-emerald-500/10', 'text-emerald-600', 'dark:text-emerald-400', 'font-bold', 'border-r-4', 'border-emerald-500');
+    targetTab.classList.remove('text-slate-600', 'dark:text-slate-300');
   }
+  if (targetMobileTab) {
+    targetMobileTab.classList.add('text-emerald-600', 'dark:text-emerald-400', 'font-bold');
+    targetMobileTab.classList.remove('text-slate-500', 'dark:text-slate-400');
+  }
+
+  // Actualizar Breadcrumb del Encabezado
+  const breadcrumbEl = document.getElementById('currentViewBreadcrumb');
+  const tabTitles = {
+    dashboard: 'Inicio / Panel General',
+    manga: '🤠 Manga / Conteo Rápido',
+    croquis: '🗺️ Esquema / Croquis 2D',
+    graficos: '📊 Gráficos & Estadísticas',
+    hacienda: '🐄 Mis Vacas & Lotes',
+    farmacia: '📦 Comida y Remedios',
+    sanidad: '💉 Sanidad: Vacunar / Curar',
+    tratamientos: '📋 Libro Sanitario',
+    caravanas: '🏷️ Caravanas & Trazabilidad',
+    guias: '🚚 Guía de Carga (DTA)',
+    historial: '📜 Historial de Eventos'
+  };
+  if (breadcrumbEl && tabTitles[tabName]) {
+    breadcrumbEl.textContent = tabTitles[tabName];
+  }
+
+  // Cerrar sidebar móvil si estaba abierto
+  closeMobileSidebar();
+
+  // Scroll suave al inicio del contenido
+  const mainEl = document.querySelector('main');
+  if (mainEl) mainEl.scrollTop = 0;
 
   if (tabName === 'manga') {
     onMangaBatchChange();
@@ -239,7 +285,114 @@ function switchTab(tabName) {
     }
   }
 
-  lucide.createIcons();
+  if (window.lucide) {
+    window.lucide.createIcons();
+  }
+}
+
+// ==================== DRAWER MÓVIL Y COMMAND PALETTE ====================
+
+function toggleMobileSidebar() {
+  const sidebar = document.getElementById('mobileSidebar');
+  const backdrop = document.getElementById('mobileSidebarBackdrop');
+  if (!sidebar || !backdrop) return;
+  const isHidden = sidebar.classList.contains('-translate-x-full');
+  if (isHidden) {
+    sidebar.classList.remove('-translate-x-full');
+    backdrop.classList.remove('hidden');
+  } else {
+    sidebar.classList.add('-translate-x-full');
+    backdrop.classList.add('hidden');
+  }
+}
+
+function closeMobileSidebar() {
+  const sidebar = document.getElementById('mobileSidebar');
+  const backdrop = document.getElementById('mobileSidebarBackdrop');
+  if (sidebar) sidebar.classList.add('-translate-x-full');
+  if (backdrop) backdrop.classList.add('hidden');
+}
+
+const commandPaletteItems = [
+  { id: 'dashboard', title: 'Inicio / Panel General', category: 'Navegación', icon: 'layout-dashboard', action: () => switchTab('dashboard') },
+  { id: 'manga', title: 'Manga (Conteo Rápido de Corral)', category: 'Campo', icon: 'smartphone', action: () => switchTab('manga') },
+  { id: 'croquis', title: 'Esquema y Croquis 2D de Potreros', category: 'Campo', icon: 'map', action: () => switchTab('croquis') },
+  { id: 'hacienda', title: 'Mis Vacas y Lotes de Hacienda', category: 'Campo', icon: 'layers', action: () => switchTab('hacienda') },
+  { id: 'caravanas', title: 'Caravanas & Trazabilidad Individual', category: 'Campo', icon: 'tag', action: () => switchTab('caravanas') },
+  { id: 'new_animal', title: '+ Registrar Nueva Caravana', category: 'Acción', icon: 'plus-circle', action: () => { switchTab('caravanas'); openNewAnimalModal(); } },
+  { id: 'sanidad', title: 'Vacunar o Curar Animales', category: 'Sanidad', icon: 'syringe', action: () => switchTab('sanidad') },
+  { id: 'tratamientos', title: 'Libro Sanitario y Períodos de Carencia', category: 'Sanidad', icon: 'clipboard-list', action: () => switchTab('tratamientos') },
+  { id: 'farmacia', title: 'Inventario de Comida y Remedios', category: 'Stock', icon: 'package', action: () => switchTab('farmacia') },
+  { id: 'guias', title: 'Confeccionar Guía de Carga (DTA / Remito)', category: 'Logística', icon: 'truck', action: () => switchTab('guias') },
+  { id: 'graficos', title: 'Gráficos y Estadísticas del Rodeo', category: 'Reportes', icon: 'pie-chart', action: () => switchTab('graficos') },
+  { id: 'historial', title: 'Historial de Movimientos y Eventos', category: 'Auditoría', icon: 'file-text', action: () => switchTab('historial') },
+  { id: 'excel', title: 'Descargar Planilla Oficial de Hacienda en Excel', category: 'Exportar', icon: 'file-spreadsheet', action: () => downloadExcelReport() },
+  { id: 'backup', title: 'Descargar Copia de Seguridad Completa (.db)', category: 'Sistema', icon: 'hard-drive-download', action: () => downloadBackupDb() },
+  { id: 'settings', title: 'Configuración del Establecimiento / Estancia', category: 'Ajustes', icon: 'settings', action: () => openSettingsModal() },
+  { id: 'theme', title: 'Cambiar Modo Nocturno / Claro', category: 'Ajustes', icon: 'moon', action: () => toggleTheme() }
+];
+
+let selectedCommandIndex = 0;
+let filteredCommands = [...commandPaletteItems];
+
+function openCommandPalette() {
+  const modal = document.getElementById('commandPaletteModal');
+  const input = document.getElementById('commandPaletteInput');
+  if (modal) {
+    modal.classList.remove('hidden');
+    if (input) {
+      input.value = '';
+      filterCommandPalette('');
+      setTimeout(() => input.focus(), 60);
+    }
+  }
+}
+
+function closeCommandPalette() {
+  const modal = document.getElementById('commandPaletteModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function filterCommandPalette(query) {
+  const q = (query || '').toLowerCase().trim();
+  filteredCommands = commandPaletteItems.filter(item => {
+    return !q || item.title.toLowerCase().includes(q) || item.category.toLowerCase().includes(q);
+  });
+  selectedCommandIndex = 0;
+  renderCommandPaletteResults();
+}
+
+function renderCommandPaletteResults() {
+  const container = document.getElementById('commandPaletteResults');
+  if (!container) return;
+
+  if (filteredCommands.length === 0) {
+    container.innerHTML = `<div class="p-4 text-center text-xs text-slate-400 font-medium">No se encontraron comandos coincidentes</div>`;
+    return;
+  }
+
+  container.innerHTML = filteredCommands.map((item, index) => {
+    const isSelected = index === selectedCommandIndex;
+    return `
+      <div onclick="executeCommand(${index})" class="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-semibold cursor-pointer transition ${isSelected ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-500/30' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60'}">
+        <div class="flex items-center space-x-3">
+          <i data-lucide="${item.icon}" class="w-4 h-4 text-slate-400"></i>
+          <span>${item.title}</span>
+        </div>
+        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">${item.category}</span>
+      </div>
+    `;
+  }).join('');
+
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function executeCommand(index) {
+  const cmd = filteredCommands[index];
+  if (cmd) {
+    closeCommandPalette();
+    cmd.action();
+  }
 }
 
 // Cargar todos los datos
@@ -1243,7 +1396,21 @@ async function executeMangaAction(action_type, cause_reason = null) {
 
   // Actualización optimista
   currentBatch.head_count = newCount;
-  document.getElementById('mangaCounterDisplay').textContent = newCount;
+  const counterDisplay = document.getElementById('mangaCounterDisplay');
+  if (counterDisplay) {
+    counterDisplay.textContent = newCount;
+    // Micro-animación de resorte en el número
+    counterDisplay.classList.remove('scale-110');
+    void counterDisplay.offsetWidth;
+    counterDisplay.classList.add('scale-110', 'transition-transform', 'duration-150');
+    setTimeout(() => counterDisplay.classList.remove('scale-110'), 200);
+  }
+
+  // Feedback háptico en móviles
+  if (navigator.vibrate) {
+    if (delta > 0) navigator.vibrate(40);
+    else navigator.vibrate([40, 50, 40]);
+  }
 
   // Feedback sonoro inmediato
   if (delta > 0) {
@@ -1744,10 +1911,10 @@ function showToast(msg, type = 'success') {
     info: 'ℹ️'
   };
   const bgClasses = {
-    success: 'bg-emerald-950 border-emerald-600 text-white',
-    error: 'bg-rose-950 border-rose-600 text-white',
-    warning: 'bg-amber-950 border-amber-600 text-white',
-    info: 'bg-blue-950 border-blue-600 text-white'
+    success: 'bg-white/95 dark:bg-slate-900/95 text-slate-900 dark:text-white border border-emerald-500/30 shadow-xl shadow-emerald-500/10 backdrop-blur-md',
+    error: 'bg-white/95 dark:bg-slate-900/95 text-slate-900 dark:text-white border border-rose-500/30 shadow-xl shadow-rose-500/10 backdrop-blur-md',
+    warning: 'bg-white/95 dark:bg-slate-900/95 text-slate-900 dark:text-white border border-amber-500/30 shadow-xl shadow-amber-500/10 backdrop-blur-md',
+    info: 'bg-white/95 dark:bg-slate-900/95 text-slate-900 dark:text-white border border-sky-500/30 shadow-xl shadow-sky-500/10 backdrop-blur-md'
   };
 
   toastEmoji.textContent = icons[type] || '✅';
@@ -3656,6 +3823,46 @@ function renderAnimalWeightChart(events, gdpText) {
 
 function initKeyboardShortcuts() {
   window.addEventListener('keydown', (e) => {
+    // Manejo de la Paleta de Comandos (Ctrl+K)
+    const cmdModal = document.getElementById('commandPaletteModal');
+    if (cmdModal && !cmdModal.classList.contains('hidden')) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (filteredCommands.length > 0) {
+          selectedCommandIndex = (selectedCommandIndex + 1) % filteredCommands.length;
+          renderCommandPaletteResults();
+        }
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (filteredCommands.length > 0) {
+          selectedCommandIndex = (selectedCommandIndex - 1 + filteredCommands.length) % filteredCommands.length;
+          renderCommandPaletteResults();
+        }
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (filteredCommands.length > 0) {
+          executeCommand(selectedCommandIndex);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeCommandPalette();
+        return;
+      }
+    }
+
+    // Atajo universal para abrir la barra de búsqueda / comando: Ctrl + K o Cmd + K
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault();
+      openCommandPalette();
+      return;
+    }
+
     // Si el usuario escribe en un campo de texto, solo procesar Escape
     const tag = (e.target.tagName || '').toLowerCase();
     const isInput = tag === 'input' || tag === 'textarea' || tag === 'select';
