@@ -206,27 +206,27 @@ body {
 /* ==================== BADGES SEMÁNTICOS (ALPHA BLENDING) ==================== */
 
 .badge-occupied {
-  background-color: rgba(16, 185, 129, 0.12);
+  background-color: rgba(16, 185, 129, 0.08);
   color: #047857;
-  border: 1px solid rgba(16, 185, 129, 0.25);
-  font-weight: 700;
+  border: 1px solid rgba(16, 185, 129, 0.2);
+  font-weight: 600;
   border-radius: var(--border-radius-pill);
-  padding: 0.25rem 0.75rem;
+  padding: 0.2rem 0.65rem;
 }
 
 .dark .badge-occupied {
-  background-color: rgba(16, 185, 129, 0.15);
+  background-color: rgba(16, 185, 129, 0.12);
   color: #34d399;
-  border-color: rgba(16, 185, 129, 0.3);
+  border-color: rgba(16, 185, 129, 0.25);
 }
 
 .badge-free {
-  background-color: rgba(100, 116, 139, 0.1);
+  background-color: rgba(100, 116, 139, 0.08);
   color: #475569;
-  border: 1px solid rgba(100, 116, 139, 0.2);
+  border: 1px solid rgba(100, 116, 139, 0.15);
   font-weight: 600;
   border-radius: var(--border-radius-pill);
-  padding: 0.25rem 0.75rem;
+  padding: 0.2rem 0.65rem;
 }
 
 .dark .badge-free {
@@ -236,18 +236,18 @@ body {
 }
 
 .badge-withdrawal {
-  background-color: rgba(239, 68, 68, 0.1);
-  color: #dc2626;
-  border: 1px solid rgba(239, 68, 68, 0.25);
-  font-weight: 700;
+  background-color: rgba(239, 68, 68, 0.08);
+  color: #b91c1c;
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  font-weight: 600;
   border-radius: 8px;
-  padding: 0.25rem 0.65rem;
+  padding: 0.2rem 0.6rem;
 }
 
 .dark .badge-withdrawal {
-  background-color: rgba(239, 68, 68, 0.15);
+  background-color: rgba(239, 68, 68, 0.12);
   color: #f87171;
-  border-color: rgba(239, 68, 68, 0.3);
+  border-color: rgba(239, 68, 68, 0.25);
 }
 
 /* ==================== CARAVANAS & TRAZABILIDAD (RFID) ==================== */
@@ -256,14 +256,20 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  background: linear-gradient(135deg, #fef08a 0%, #facc15 100%);
-  color: #713f12;
+  background-color: #f1f5f9;
+  color: #0f172a;
   font-family: var(--font-mono);
-  font-weight: 800;
-  border: 1.5px solid #ca8a04;
-  border-radius: 6px 6px 10px 10px;
-  padding: 0.25rem 0.65rem;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+  font-weight: 700;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 0.2rem 0.55rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.dark .ear-tag-badge {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border-color: #334155;
 }
 
 .ear-tag-card {
@@ -366,71 +372,65 @@ body {
 }
 
 .plot-optimo {
-  background: linear-gradient(145deg, #ecfdf5 0%, #d1fae5 100%);
-  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.05);
+  border-color: rgba(16, 185, 129, 0.3);
 }
 
 .plot-atencion {
-  background: linear-gradient(145deg, #fffbeb 0%, #fef3c7 100%);
-  border-color: #fcd34d;
+  background: rgba(245, 158, 11, 0.05);
+  border-color: rgba(245, 158, 11, 0.3);
 }
 
 .plot-sobrepastoreo {
-  background: linear-gradient(145deg, #fff1f2 0%, #ffe4e6 100%);
-  border-color: #f87171;
-  animation: pulsePlot 3s infinite ease-in-out;
-}
-
-@keyframes pulsePlot {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.3); }
-  50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+  background: rgba(239, 68, 68, 0.05);
+  border-color: rgba(239, 68, 68, 0.35);
 }
 
 .plot-descanso {
-  background: linear-gradient(145deg, #f0f9ff 0%, #e0f2fe 100%);
-  border-color: #7dd3fc;
+  background: rgba(100, 116, 139, 0.04);
+  border-color: rgba(100, 116, 139, 0.25);
 }
 
 .plot-recuperado {
-  background: linear-gradient(145deg, #f0fdfa 0%, #ccfbf1 100%);
-  border-color: #5eead4;
+  background: rgba(16, 185, 129, 0.05);
+  border-color: rgba(16, 185, 129, 0.3);
 }
 
 .dark .plot-optimo {
-  background: linear-gradient(145deg, #064e3b 0%, #022c22 100%) !important;
-  border-color: #10b981 !important;
+  background: rgba(16, 185, 129, 0.08) !important;
+  border-color: rgba(16, 185, 129, 0.25) !important;
 }
 
 .dark .plot-atencion {
-  background: linear-gradient(145deg, #78350f 0%, #451a03 100%) !important;
-  border-color: #f59e0b !important;
+  background: rgba(245, 158, 11, 0.08) !important;
+  border-color: rgba(245, 158, 11, 0.25) !important;
 }
 
 .dark .plot-sobrepastoreo {
-  background: linear-gradient(145deg, #881337 0%, #4c0519 100%) !important;
-  border-color: #f43f5e !important;
+  background: rgba(239, 68, 68, 0.08) !important;
+  border-color: rgba(239, 68, 68, 0.3) !important;
 }
 
 .dark .plot-descanso {
-  background: linear-gradient(145deg, #0c4a6e 0%, #082f49 100%) !important;
-  border-color: #38bdf8 !important;
+  background: rgba(30, 41, 59, 0.4) !important;
+  border-color: rgba(71, 85, 105, 0.35) !important;
 }
 
 .dark .plot-recuperado {
-  background: linear-gradient(145deg, #0f766e 0%, #115e59 100%) !important;
-  border-color: #2dd4bf !important;
+  background: rgba(16, 185, 129, 0.08) !important;
+  border-color: rgba(16, 185, 129, 0.25) !important;
 }
 
 /* ==================== SEMÁFORO DE TAREAS ==================== */
 
 .calendar-pill {
-  transition: all 0.2s ease;
+  transition: all 0.15s ease;
 }
 
 .calendar-pill.active {
   background-color: #0f172a !important;
   color: #ffffff !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
 }
 
 .dark .calendar-pill.active {
@@ -440,51 +440,51 @@ body {
 
 .task-card {
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  border-left-width: 4px;
+  border-left-width: 3px;
 }
 
 .task-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px -2px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.05);
 }
 
 .task-urgente {
-  border-left-color: #ef4444;
-  background-color: #fff1f2;
+  border-left-color: #f43f5e;
+  background-color: rgba(244, 63, 94, 0.03);
 }
 
 .task-atencion {
   border-left-color: #f59e0b;
-  background-color: #fffbeb;
+  background-color: rgba(245, 158, 11, 0.03);
 }
 
 .task-programado {
-  border-left-color: #8b5cf6;
-  background-color: #faf5ff;
+  border-left-color: #94a3b8;
+  background-color: rgba(148, 163, 184, 0.03);
 }
 
 .task-al_dia {
   border-left-color: #10b981;
-  background-color: #ecfdf5;
+  background-color: rgba(16, 185, 129, 0.03);
 }
 
 .dark .task-urgente {
-  background-color: rgba(136, 19, 55, 0.4) !important;
+  background-color: rgba(244, 63, 94, 0.06) !important;
   border-left-color: #f43f5e !important;
 }
 
 .dark .task-atencion {
-  background-color: rgba(120, 53, 15, 0.4) !important;
+  background-color: rgba(245, 158, 11, 0.06) !important;
   border-left-color: #f59e0b !important;
 }
 
 .dark .task-programado {
-  background-color: rgba(88, 28, 135, 0.4) !important;
-  border-left-color: #c084fc !important;
+  background-color: rgba(148, 163, 184, 0.06) !important;
+  border-left-color: #64748b !important;
 }
 
 .dark .task-al_dia {
-  background-color: rgba(6, 78, 59, 0.4) !important;
+  background-color: rgba(16, 185, 129, 0.06) !important;
   border-left-color: #10b981 !important;
 }
 
