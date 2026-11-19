@@ -91,12 +91,52 @@ public class DatabaseConfig {
                 );
             """).update();
 
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS market_prices (
+                    category_name TEXT PRIMARY KEY,
+                    price_per_kg REAL NOT NULL,
+                    updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
             // Migraciones de columnas adicionales si faltan
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN reproductive_status TEXT DEFAULT 'normal'").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN insemination_date TEXT").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN expected_calving_date TEXT").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN slaughter_target_date TEXT").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN target_weight_kg REAL DEFAULT 420.0").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE supplies ADD COLUMN unit_cost REAL DEFAULT 0.0").update(); } catch (Exception ignored) {}
+
+            // Pre-poblar precios de referencia de mercado (Cañuelas / Liniers) si no existen
+            try {
+                long priceCount = client.sql("SELECT COUNT(*) FROM market_prices").query(Long.class).single();
+                if (priceCount == 0) {
+                    Map<String, Double> defaultPrices = Map.of(
+                        "Ternero", 2450.0,
+                        "Ternera", 2350.0,
+                        "Novillito", 2200.0,
+                        "Novillo", 2100.0,
+                        "Vaquillona", 2050.0,
+                        "Vaca de Cría", 1450.0,
+                        "Toro", 1600.0
+                    );
+                    defaultPrices.forEach((cat, pr) -> {
+                        client.sql("INSERT OR IGNORE INTO market_prices (category_name, price_per_kg) VALUES (?, ?)")
+                              .params(cat, pr).update();
+                    });
+                }
+            } catch (Exception ignored) {}
+
+            // Asignar costos unitarios referenciales a insumos si están en 0
+            try {
+                client.sql("UPDATE supplies SET unit_cost = 18500.0 WHERE name LIKE '%Ivermectina%' AND (unit_cost IS NULL OR unit_cost = 0)").update();
+                client.sql("UPDATE supplies SET unit_cost = 12000.0 WHERE name LIKE '%Anticarbunclosa%' AND (unit_cost IS NULL OR unit_cost = 0)").update();
+                client.sql("UPDATE supplies SET unit_cost = 15200.0 WHERE name LIKE '%Oxitetraciclina%' AND (unit_cost IS NULL OR unit_cost = 0)").update();
+                client.sql("UPDATE supplies SET unit_cost = 9800.0 WHERE name LIKE '%Ricobendazol%' AND (unit_cost IS NULL OR unit_cost = 0)").update();
+                client.sql("UPDATE supplies SET unit_cost = 35000.0 WHERE name LIKE '%Rollo%' AND (unit_cost IS NULL OR unit_cost = 0)").update();
+                client.sql("UPDATE supplies SET unit_cost = 195.0 WHERE name LIKE '%Maíz%' AND (unit_cost IS NULL OR unit_cost = 0)").update();
+                client.sql("UPDATE supplies SET unit_cost = 420.0 WHERE name LIKE '%Mineral%' AND (unit_cost IS NULL OR unit_cost = 0)").update();
+            } catch (Exception ignored) {}
 
         } catch (Exception e) {
             System.err.println("Aviso al configurar SQLite / Esquema: " + e.getMessage());

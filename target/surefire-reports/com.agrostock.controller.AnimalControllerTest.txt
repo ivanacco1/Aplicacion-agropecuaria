@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: com.agrostock.controller.AnimalControllerTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.200 s -- in com.agrostock.controller.AnimalControllerTest

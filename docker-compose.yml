@@ -1,0 +1,28 @@
+version: '3.8'
+
+services:
+  agrostock-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: agrostock_server
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      - PORT=8000
+      - SPRING_PROFILES_ACTIVE=prod
+      - SPRING_DATASOURCE_URL=jdbc:sqlite:/app/data/ganaderia.db
+    volumes:
+      # Persistencia de la base de datos fuera del contenedor
+      - agrostock_data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8000/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  agrostock_data:
+    driver: local

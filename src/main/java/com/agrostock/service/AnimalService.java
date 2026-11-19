@@ -476,7 +476,7 @@ public class AnimalService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El número de caravana es obligatorio");
         }
 
-        Optional<String> existing = jdbcClient.sql("SELECT id FROM individual_animals WHERE tag_number = ?")
+        Optional<String> existing = jdbcClient.sql("SELECT id FROM individual_animals WHERE UPPER(tag_number) = UPPER(?)")
                 .param(dto.tag_number().trim())
                 .query(String.class)
                 .optional();

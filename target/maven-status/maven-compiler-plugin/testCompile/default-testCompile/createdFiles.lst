@@ -1,0 +1,3 @@
+com\agrostock\controller\AnimalControllerTest.class
+com\agrostock\service\AnimalServiceTest.class
+com\agrostock\service\DispatchServiceTest.class
