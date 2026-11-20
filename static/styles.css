@@ -803,3 +803,265 @@ body {
 .dark main {
   background-color: #020617 !important;
 }
+
+
+/* ==========================================================================
+   AGROSTOCK DESIGN SYSTEM v3.0 - INDUSTRIAL AGTECH & SOLAR MODE
+   ========================================================================== */
+
+/* 1. MODO ALTO CONTRASTE SOLAR (PLENO SOL DE MEDIODÍA / MANGA) */
+html.solar-mode,
+.solar-mode body,
+.solar-mode .main-content-wrapper,
+.solar-mode main,
+.solar-mode aside,
+.solar-mode header,
+.solar-mode .agro-card,
+.solar-mode .glass-panel,
+.solar-mode .glass-header {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+  border-color: #ffff00 !important;
+}
+
+.solar-mode h1,
+.solar-mode h2,
+.solar-mode h3,
+.solar-mode .font-bold,
+.solar-mode .font-extrabold {
+  color: #ffff00 !important;
+}
+
+.solar-mode .text-emerald-400,
+.solar-mode .text-emerald-500,
+.solar-mode .text-emerald-600 {
+  color: #00ff66 !important;
+}
+
+.solar-mode .text-slate-400,
+.solar-mode .text-slate-500,
+.solar-mode .text-slate-600 {
+  color: #e2e8f0 !important;
+}
+
+.solar-mode button,
+.solar-mode .big-touch-btn,
+.solar-mode .btn-industrial-64 {
+  background-color: #000000 !important;
+  color: #ffff00 !important;
+  border: 2px solid #ffff00 !important;
+  box-shadow: none !important;
+}
+
+.solar-mode button:active,
+.solar-mode .big-touch-btn:active {
+  background-color: #ffff00 !important;
+  color: #000000 !important;
+}
+
+.solar-mode .paddock-cell {
+  background-color: #050505 !important;
+  border: 2px solid #ffff00 !important;
+}
+
+.solar-mode .paddock-cell.status-optimal {
+  border-color: #00ff66 !important;
+  box-shadow: 0 0 10px rgba(0, 255, 102, 0.4) !important;
+}
+
+.solar-mode .paddock-cell.status-critical {
+  border-color: #ff3333 !important;
+  box-shadow: 0 0 14px rgba(255, 51, 51, 0.6) !important;
+}
+
+/* 2. ERGONOMÍA DE CAMPO: BOTONES MASIVOS (64px+) & THUMB ZONE */
+.btn-industrial-64 {
+  min-height: 64px !important;
+  font-size: 1.15rem !important;
+  font-weight: 800 !important;
+  border-radius: 16px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  touch-action: manipulation !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  transition: transform 0.08s ease, background-color 0.15s ease !important;
+}
+
+.btn-industrial-64:active {
+  transform: scale(0.96) !important;
+}
+
+.thumb-zone-dock {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 45;
+  padding: 12px 16px;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  background: rgba(15, 23, 42, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* 3. TECLADO NUMÉRICO TÁCTIL (NUMPAD MANGA) */
+.numpad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.numpad-key {
+  height: 60px;
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background-color: #f1f5f9;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  transition: all 0.08s ease;
+  user-select: none;
+}
+
+.dark .numpad-key {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+.numpad-key:active {
+  transform: scale(0.94);
+  background-color: #10b981;
+  color: #ffffff;
+}
+
+/* 4. DRAG & DROP POTREROS Y ANIMALES */
+.paddock-drop-zone {
+  transition: border-color 0.2s ease, transform 0.2s ease, background-color 0.2s ease;
+}
+
+.paddock-drop-zone.drag-over {
+  border: 2px dashed #10b981 !important;
+  background-color: rgba(16, 185, 129, 0.08) !important;
+  transform: scale(1.02) !important;
+}
+
+.batch-draggable {
+  cursor: grab;
+  user-select: none;
+}
+
+.batch-draggable:active {
+  cursor: grabbing;
+  opacity: 0.7;
+}
+
+/* 5. SKELETON SCREENS PULSANTES (ZERO CLS) */
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background-size: 200% 100%;
+  animation: skeleton-wave 1.5s infinite;
+  border-radius: 10px;
+}
+
+.dark .skeleton-shimmer {
+  background: linear-gradient(90deg, #1e293b 25%, #334155 50%, #1e293b 75%);
+  background-size: 200% 100%;
+}
+
+@keyframes skeleton-wave {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* 6. SPARKLINE VECTORES DATA-VIZ */
+.sparkline-svg {
+  width: 100%;
+  height: 36px;
+  overflow: visible;
+}
+
+.sparkline-path {
+  fill: none;
+  stroke: #10b981;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sparkline-path-rose {
+  stroke: #f43f5e;
+}
+
+.sparkline-fill {
+  fill: url(#sparkline-grad);
+  opacity: 0.25;
+}
+
+/* 7. HEATMAP GRADIENTES DE CARGA ANIMAL (EV/ha) */
+.heatmap-low {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.05) 0%, rgba(16, 185, 129, 0.12) 100%);
+}
+.heatmap-optimal {
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.1) 0%, rgba(34, 197, 94, 0.2) 100%);
+}
+.heatmap-warning {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(245, 158, 11, 0.22) 100%);
+}
+.heatmap-critical {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.12) 0%, rgba(239, 68, 68, 0.26) 100%);
+  animation: pulse-critical 2s infinite;
+}
+
+@keyframes pulse-critical {
+  0%, 100% { border-color: rgba(239, 68, 68, 0.8); }
+  50% { border-color: rgba(239, 68, 68, 0.3); }
+}
+
+/* 8. RBAC BADGES DINÁMICOS */
+.badge-role-owner {
+  background-color: rgba(59, 130, 246, 0.15);
+  color: #2563eb;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+.dark .badge-role-owner {
+  color: #93c5fd;
+  border-color: rgba(59, 130, 246, 0.4);
+}
+
+.badge-role-vet {
+  background-color: rgba(16, 185, 129, 0.15);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.dark .badge-role-vet {
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.badge-role-foreman {
+  background-color: rgba(245, 158, 11, 0.15);
+  color: #d97706;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.dark .badge-role-foreman {
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.badge-role-viewer {
+  background-color: rgba(168, 85, 247, 0.15);
+  color: #7e22ce;
+  border: 1px solid rgba(168, 85, 247, 0.35);
+}
+.dark .badge-role-viewer {
+  color: #d8b4fe;
+  border-color: rgba(168, 85, 247, 0.4);
+}

@@ -1,0 +1,311 @@
+// AgroStock Ganadero - Módulo de Inteligencia de Decisiones, Proyecciones y Finanzas Ganaderas
+import { state } from '../state.js';
+import { intelligenceApi, economicsApi } from '../api.js';
+import { showToast } from '../utils/helpers.js';
+
+let rawIntelProjections = [];
+
+export async function loadDashboardIntelligencePreview() {
+  try {
+    const data = await intelligenceApi.getSlaughterProjections();
+    if (!data) return;
+
+    const readyEl = document.getElementById('dashIntelReady');
+    const badgeEl = document.getElementById('dashIntelBadge');
+    const descEl = document.getElementById('dashIntelDesc');
+
+    if (readyEl) readyEl.textContent = `${data.total_ready_for_slaughter} listos para venta`;
+    if (badgeEl) {
+      if (data.total_ready_for_slaughter > 0) {
+        badgeEl.textContent = `🎯 ${data.total_ready_for_slaughter} Faena Inmediata`;
+        badgeEl.className = 'text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full';
+      } else {
+        badgeEl.textContent = `🌱 En Engorde (~${data.average_days_to_finish}d)`;
+        badgeEl.className = 'text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full';
+      }
+    }
+    if (descEl) {
+      descEl.textContent = `Demanda de forraje: ${data.herd_daily_intake_tons_dm} ton MS/d • ${data.total_anomalies} desvíos clínicos detectados.`;
+    }
+  } catch (e) {
+    console.error('Error al cargar preview IA:', e);
+  }
+}
+
+export async function loadDashboardEconomicsPreview() {
+  try {
+    const data = await economicsApi.getSummary();
+    if (!data) return;
+
+    const valEl = document.getElementById('dashEconValuation');
+    const marginEl = document.getElementById('dashEconMargin');
+    const costKgEl = document.getElementById('dashEconCostKg');
+
+    if (valEl) valEl.textContent = `$${(data.total_livestock_valuation || 0).toLocaleString('es-AR')}`;
+    if (marginEl) marginEl.textContent = `(${data.projected_gross_margin_pct}% margen est.)`;
+    if (costKgEl) costKgEl.textContent = `$${(data.cost_per_kg_produced || 0).toLocaleString('es-AR')}/kg costo prod.`;
+  } catch (e) {
+    console.error('Error al cargar preview finanzas:', e);
+  }
+}
+
+export async function loadIntelligenceData() {
+  try {
+    const [pData, rData] = await Promise.all([
+      intelligenceApi.getSlaughterProjections(),
+      intelligenceApi.getRotationAdvice()
+    ]);
+
+    if (pData) {
+      rawIntelProjections = pData.projections || [];
+
+      const readyEl = document.getElementById('intelReadyCount');
+      const fatEl = document.getElementById('intelFatteningCount');
+      const daysEl = document.getElementById('intelAvgDaysFinish');
+      const forageEl = document.getElementById('intelForageDemand');
+      const anomEl = document.getElementById('intelAnomaliesCount');
+
+      if (readyEl) readyEl.textContent = pData.total_ready_for_slaughter;
+      if (fatEl) fatEl.textContent = pData.total_in_fattening;
+      if (daysEl) daysEl.textContent = `~${pData.average_days_to_finish} días prom. a faena`;
+      if (forageEl) forageEl.textContent = pData.herd_daily_intake_tons_dm;
+      if (anomEl) anomEl.textContent = pData.total_anomalies;
+
+      const anomBox = document.getElementById('intelAnomaliesContainer');
+      const anomList = document.getElementById('intelAnomaliesList');
+      if (anomBox && anomList) {
+        if (pData.anomalies && pData.anomalies.length > 0) {
+          anomBox.classList.remove('hidden');
+          anomList.innerHTML = pData.anomalies.map(a => `
+            <div class="p-3.5 rounded-xl border border-rose-500/40 bg-rose-500/10 dark:bg-rose-950/40 flex items-start space-x-3">
+              <div class="p-2 bg-rose-500 text-white rounded-lg flex-shrink-0">
+                <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+              </div>
+              <div class="flex-1">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black text-rose-900 dark:text-rose-200">Caravana ${a.tag_number} (${a.name})</h4>
+                  <span class="text-[10px] font-bold uppercase tracking-wider bg-rose-500/20 text-rose-700 dark:text-rose-300 px-2 py-0.5 rounded">${a.type}</span>
+                </div>
+                <p class="text-xs text-rose-800 dark:text-rose-300 mt-1">${a.detail}</p>
+                <div class="mt-2 text-[11px] font-bold text-rose-900 dark:text-rose-200 bg-white/60 dark:bg-slate-900/60 p-2 rounded-lg border border-rose-500/20">
+                  🩺 Acción sugerida: ${a.action_required}
+                </div>
+              </div>
+            </div>
+          `).join('');
+        } else {
+          anomBox.classList.add('hidden');
+        }
+      }
+
+      renderIntelAnimalsTable(rawIntelProjections);
+    }
+
+    if (rData) {
+      const rotList = document.getElementById('intelRotationList');
+      if (rotList) {
+        const recs = rData.rotation_recommendations || [];
+        if (recs.length === 0) {
+          rotList.innerHTML = `
+            <div class="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-center">
+              <span class="text-sm font-bold text-emerald-800 dark:text-emerald-300">🌿 Régimen forrajero equilibrado</span>
+              <p class="text-xs text-emerald-700 dark:text-emerald-400 mt-1">Todos los potreros se encuentran dentro de los tiempos sustentables de pastoreo. No se requieren traslados urgentes.</p>
+            </div>
+          `;
+        } else {
+          rotList.innerHTML = recs.map(r => `
+            <div class="p-4 rounded-xl border ${r.priority === 'alta' ? 'border-rose-400 bg-rose-50/50 dark:bg-rose-950/20 dark:border-rose-800' : 'border-amber-400 bg-amber-50/50 dark:bg-amber-950/20 dark:border-amber-800'} flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div class="space-y-1.5 flex-1">
+                <div class="flex items-center space-x-2">
+                  <span class="text-[10px] uppercase font-black px-2 py-0.5 rounded-full ${r.priority === 'alta' ? 'bg-rose-500 text-white' : 'bg-amber-500 text-white'}">
+                    ${r.priority === 'alta' ? '🔴 Rotación Crítica' : '🟡 Planificar'}
+                  </span>
+                  <span class="text-xs font-bold text-slate-700 dark:text-slate-300">Lote: ${r.batch_name} (${r.head_count} cab)</span>
+                </div>
+                <h4 class="text-sm font-black text-slate-900 dark:text-white">${r.action_text}</h4>
+                <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">${r.technical_justification}</p>
+                <div class="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  <span class="bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">Origen: ${r.origin_paddock} (${r.origin_grazing_days}d pastoreo)</span>
+                  <span class="bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">Destino: ${r.destination_paddock} (${r.destination_rest_days || 0}d descanso)</span>
+                </div>
+              </div>
+              <button onclick="window.switchTab('hacienda'); window.openBatchMoveModalByName('${r.batch_name}', '${r.destination_paddock}')" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-bold text-xs rounded-xl transition flex items-center justify-center space-x-1.5 whitespace-nowrap shadow-sm">
+                <i data-lucide="arrow-right-left" class="w-3.5 h-3.5"></i>
+                <span>Mover Hacienda</span>
+              </button>
+            </div>
+          `).join('');
+        }
+      }
+    }
+
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
+    }
+  } catch (err) {
+    console.error('Error al cargar datos de IA:', err);
+    showToast('Error al procesar algoritmos de IA', 'error');
+  }
+}
+
+export function renderIntelAnimalsTable(list) {
+  const tbody = document.getElementById('intelAnimalsTableBody');
+  if (!tbody) return;
+
+  if (!list || list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="9" class="p-4 text-center text-slate-400">No se encontraron animales registrados</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = list.map(a => {
+    let badgeClass = 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-300 dark:border-sky-800';
+    if (a.status_code === 'listo_para_faena') {
+      badgeClass = 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800';
+    } else if (a.status_code === 'alerta_perdida_peso') {
+      badgeClass = 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800';
+    } else if (a.status_code === 'estancado') {
+      badgeClass = 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800';
+    }
+
+    const gdpText = a.gdp_kg_day != null ? `${a.gdp_kg_day > 0 ? '+' : ''}${a.gdp_kg_day.toFixed(2)} kg/d` : 'Sin datos';
+
+    return `
+      <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+        <td class="py-3 px-4 font-bold text-slate-900 dark:text-white">
+          <div class="flex items-center space-x-1.5">
+            <span class="font-mono">${a.tag_number}</span>
+          </div>
+          <span class="text-[11px] text-slate-400 font-normal block">${a.name || a.breed || ''}</span>
+        </td>
+        <td class="py-3 px-3">
+          <span class="font-semibold block">${a.batch_name || 'Sin lote'}</span>
+          <span class="text-[11px] text-slate-400">${a.paddock_name || 'Sin potrero'}</span>
+        </td>
+        <td class="py-3 px-3 font-bold text-slate-900 dark:text-white">${a.weight_kg} kg</td>
+        <td class="py-3 px-3 text-slate-500">${a.target_weight_kg} kg</td>
+        <td class="py-3 px-3 font-mono font-bold ${a.gdp_kg_day < 0 ? 'text-rose-600' : 'text-slate-700 dark:text-slate-300'}">${gdpText}</td>
+        <td class="py-3 px-3 font-bold">${a.days_to_slaughter <= 0 ? '🎯 0 días' : `${a.days_to_slaughter} días`}</td>
+        <td class="py-3 px-3 font-mono text-slate-500">${a.projected_slaughter_date}</td>
+        <td class="py-3 px-3 text-slate-500">${a.daily_intake_kg_dm} kg MS/d</td>
+        <td class="py-3 px-4 text-right">
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider inline-block ${badgeClass}">
+            ${a.status_badge}
+          </span>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+export function filterIntelAnimals() {
+  const query = (document.getElementById('intelAnimalSearch')?.value || '').toLowerCase().trim();
+  if (!query) {
+    renderIntelAnimalsTable(rawIntelProjections);
+    return;
+  }
+  const filtered = rawIntelProjections.filter(a =>
+    (a.tag_number && a.tag_number.toLowerCase().includes(query)) ||
+    (a.name && a.name.toLowerCase().includes(query)) ||
+    (a.batch_name && a.batch_name.toLowerCase().includes(query)) ||
+    (a.paddock_name && a.paddock_name.toLowerCase().includes(query))
+  );
+  renderIntelAnimalsTable(filtered);
+}
+
+export async function loadEconomicsData() {
+  try {
+    const [s, prices, batches] = await Promise.all([
+      economicsApi.getSummary(),
+      economicsApi.getMarketPrices(),
+      economicsApi.getBatchMargins()
+    ]);
+
+    if (s) {
+      document.getElementById('econTotalValuation').textContent = `$${(s.total_livestock_valuation || 0).toLocaleString('es-AR')}`;
+      document.getElementById('econTotalWeight').textContent = `${(s.total_weight_kg || 0).toLocaleString('es-AR')} kg en pie (${s.total_heads} cab)`;
+      document.getElementById('econAvgPriceKg').textContent = `$${(s.weighted_avg_price_per_kg || 0).toLocaleString('es-AR')}`;
+      document.getElementById('econValuePerHead').textContent = `$${(s.avg_value_per_head || 0).toLocaleString('es-AR')}`;
+      document.getElementById('econGrossMargin').textContent = `$${(s.projected_gross_margin || 0).toLocaleString('es-AR')}`;
+      document.getElementById('econGrossMarginPct').textContent = `${s.projected_gross_margin_pct}% s/ventas`;
+      document.getElementById('econCostPerKg').textContent = `$${(s.cost_per_kg_produced || 0).toLocaleString('es-AR')}`;
+    }
+
+    if (prices) {
+      const listEl = document.getElementById('econMarketPricesList');
+      if (listEl) {
+        listEl.innerHTML = prices.map(p => `
+          <div class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+            <div>
+              <span class="text-xs font-bold text-slate-800 dark:text-slate-200 block">${p.category_name}</span>
+              <span class="text-[10px] text-slate-400">Actualizado: ${(p.updated_at || '').substring(0, 10)}</span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <span class="text-xs font-semibold text-slate-400">$</span>
+              <input type="number" step="10" id="inputPrice_${p.category_name}" value="${p.price_per_kg}" class="w-20 text-xs font-bold font-mono py-1 px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500 text-right">
+              <button onclick="window.saveMarketPrice('${p.category_name}')" class="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-bold transition shadow-xs">
+                Guardar
+              </button>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    if (batches) {
+      const tbody = document.getElementById('econBatchTableBody');
+      if (tbody) {
+        tbody.innerHTML = batches.map(b => `
+          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+            <td class="py-3 px-4 font-bold text-slate-900 dark:text-white">
+              ${b.batch_name}
+              <span class="text-[11px] text-slate-400 font-normal block">${b.paddock_name}</span>
+            </td>
+            <td class="py-3 px-3 text-slate-600 dark:text-slate-300 font-medium">${b.category_name}</td>
+            <td class="py-3 px-3 font-bold">${b.head_count} cab</td>
+            <td class="py-3 px-3 font-bold text-emerald-600 dark:text-emerald-400">$${(b.valuation || 0).toLocaleString('es-AR')}</td>
+            <td class="py-3 px-3 font-mono text-slate-500">$${(b.health_expenses || 0).toLocaleString('es-AR')}</td>
+            <td class="py-3 px-4 text-right">
+              <span class="font-bold text-slate-900 dark:text-white block">$${(b.estimated_margin || 0).toLocaleString('es-AR')}</span>
+              <span class="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">$${(b.margin_per_head || 0).toLocaleString('es-AR')} /cab</span>
+            </td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
+    }
+  } catch (err) {
+    console.error('Error al cargar datos económicos:', err);
+    showToast('Error al cargar datos financieros', 'error');
+  }
+}
+
+export async function saveMarketPrice(categoryName) {
+  const input = document.getElementById(`inputPrice_${categoryName}`);
+  if (!input) return;
+  const price = parseFloat(input.value);
+  if (isNaN(price) || price <= 0) {
+    showToast('El precio debe ser un número mayor a cero', 'error');
+    return;
+  }
+
+  try {
+    await economicsApi.updateMarketPrice(categoryName, price);
+    showToast(`Precio de ${categoryName} actualizado a $${price}/kg`, 'success');
+    await loadEconomicsData();
+    await loadDashboardEconomicsPreview();
+  } catch (e) {
+    showToast('Error al actualizar el precio de mercado', 'error');
+  }
+}
+
+export function openBatchMoveModalByName(batchName, destinationPaddockName) {
+  const batch = (state.batches || []).find(b => b.name === batchName);
+  if (batch) {
+    if (window.openMovePaddock) window.openMovePaddock(batch.id);
+  } else {
+    showToast(`Seleccione el lote ${batchName} en la lista`, 'info');
+  }
+}

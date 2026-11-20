@@ -1,4 +1,8 @@
 // AgroStock Ganadero - Lógica de Cliente y Campo (Con Audio, Excel y Backup)
+function escapeHtml(text) {
+  if (text === null || text === undefined) return '';
+  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
 
 let state = {
   summary: null,
@@ -198,9 +202,50 @@ function downloadBackupDb() {
   window.location.href = '/api/backup';
 }
 
+// ==================== CONFIGURACIÓN CENTRALIZADA DE ROLES RBAC ====================
+
+const ROLE_TABS = {
+  OWNER: [
+    'dashboard', 'inteligencia', 'finanzas', 'graficos',
+    'manga', 'croquis', 'hacienda', 'caravanas',
+    'sanidad', 'tratamientos', 'farmacia', 'guias', 'historial'
+  ],
+  VET: [
+    'dashboard', 'sanidad', 'tratamientos', 'farmacia', 'hacienda', 'historial'
+  ],
+  FOREMAN: [
+    'dashboard', 'manga', 'croquis', 'hacienda', 'caravanas', 'guias', 'historial'
+  ],
+  VIEWER: [
+    'dashboard', 'graficos', 'hacienda', 'historial'
+  ]
+};
+
+let activeUserRole = localStorage.getItem('agrostock_active_role') || 'OWNER';
+let currentTab = 'dashboard';
+
+function getCurrentTab() {
+  if (currentTab) return currentTab;
+  const activeContent = document.querySelector('.tab-content:not(.hidden)');
+  if (activeContent && activeContent.id) {
+    return activeContent.id.replace('view-', '');
+  }
+  return 'dashboard';
+}
+
 // ==================== NAVEGACIÓN ENTRE PESTAÑAS ====================
 
 function switchTab(tabName) {
+  // Verificación de seguridad RBAC por rol
+  const allowedTabs = ROLE_TABS[activeUserRole] || ROLE_TABS.OWNER;
+  if (!allowedTabs.includes(tabName)) {
+    console.warn(`[RBAC] Acceso no autorizado a pestaña '${tabName}' para el rol ${activeUserRole}`);
+    showToast(`Tu rol actual (${activeUserRole}) no tiene acceso a esta sección`, 'warning');
+    return;
+  }
+
+  currentTab = tabName;
+
   // Ocultar todas las vistas
   document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
 
@@ -250,6 +295,8 @@ function switchTab(tabName) {
   const breadcrumbEl = document.getElementById('currentViewBreadcrumb');
   const tabTitles = {
     dashboard: 'Inicio / Panel General',
+    inteligencia: '🧠 Motor de Decisión & IA Faena',
+    finanzas: '💰 Finanzas & Margen Bruto Ganadero',
     manga: '🤠 Manga / Conteo Rápido',
     croquis: '🗺️ Esquema / Croquis 2D',
     graficos: '📊 Gráficos & Estadísticas',
@@ -272,7 +319,11 @@ function switchTab(tabName) {
   const mainEl = document.querySelector('main');
   if (mainEl) mainEl.scrollTop = 0;
 
-  if (tabName === 'manga') {
+  if (tabName === 'inteligencia') {
+    loadIntelligenceData();
+  } else if (tabName === 'finanzas') {
+    loadEconomicsData();
+  } else if (tabName === 'manga') {
     onMangaBatchChange();
     updateMangaActionLabels();
     updateSoundButtonUI();
@@ -364,8 +415,20 @@ function closeCommandPalette() {
 }
 
 function filterCommandPalette(query) {
+  const allowedTabs = ROLE_TABS[activeUserRole] || ROLE_TABS.OWNER;
   const q = (query || '').toLowerCase().trim();
   filteredCommands = commandPaletteItems.filter(item => {
+    // Si el ítem corresponde a una pestaña restringida para el rol, excluirlo
+    if (ROLE_TABS.OWNER.includes(item.id) && !allowedTabs.includes(item.id)) {
+      return false;
+    }
+    if (item.id === 'new_animal' && !allowedTabs.includes('caravanas')) {
+      return false;
+    }
+    // Si el rol es VIEWER, ocultar acciones de registro
+    if (activeUserRole === 'VIEWER' && item.category === 'Acción') {
+      return false;
+    }
     return !q || item.title.toLowerCase().includes(q) || item.category.toLowerCase().includes(q);
   });
   selectedCommandIndex = 0;
@@ -416,7 +479,9 @@ async function refreshData() {
       loadWarehouses(),
       loadSupplies(),
       loadHealthEvents(),
-      loadHistory()
+      loadHistory(),
+      loadDashboardIntelligencePreview(),
+      loadDashboardEconomicsPreview()
     ]);
     populateFormSelects();
     lucide.createIcons();
@@ -434,8 +499,8 @@ async function loadSummary() {
   const data = await res.json();
   state.summary = data;
 
-  document.getElementById('kpiTotalHeads').textContent = data.total_heads.toLocaleString();
-  document.getElementById('kpiTotalPaddocks').textContent = data.total_paddocks;
+  animateCountUp(document.getElementById('kpiTotalHeads'), data.total_heads);
+  animateCountUp(document.getElementById('kpiTotalPaddocks'), data.total_paddocks);
   document.getElementById('kpiHectares').textContent = `${data.total_hectares} ha totales`;
   document.getElementById('kpiStockingRate').textContent = (data.ranch_avg_ev_ha !== undefined ? data.ranch_avg_ev_ha.toFixed(2) : data.stocking_rate);
   const stockingBadgeEl = document.getElementById('kpiStockingBadge');
@@ -660,12 +725,17 @@ function renderPaddockCroquis(paddocks) {
 
     const gridCol = p.grid_col || 'auto';
     const gridRow = p.grid_row || 'auto';
+    const heatmapClass = state.showHeatmap ? getPaddockHeatmapClass(p.stocking_rate) : '';
 
     return `
-      <div class="croquis-plot ${levelClass} p-4 sm:p-5 flex flex-col justify-between shadow-sm cursor-pointer"
+      <div class="croquis-plot ${levelClass} ${heatmapClass} paddock-drop-zone p-4 sm:p-5 flex flex-col justify-between shadow-sm cursor-pointer transition"
            style="grid-column: ${gridCol}; grid-row: ${gridRow};"
+           ${isOccupied ? `draggable="true" ondragstart="handlePaddockDragStart(event, '${p.id}', '${escapeHtml(p.name)}', '${escapeHtml(p.batch_name || 'Rodeo')}', ${p.total_heads})"` : ''}
+           ondragover="handlePaddockDragOver(event)"
+           ondragleave="handlePaddockDragLeave(event)"
+           ondrop="handlePaddockDrop(event, '${p.id}', '${escapeHtml(p.name)}')"
            onclick="openMovePaddockFor('${p.id}')"
-           title="Haga clic para ver detalles o rotar hacienda en ${p.name}">
+           title="Haga clic para detalles o arrastre hacia otro potrero para rotar hacienda">
         
         <!-- Cabecera del Potrero en el Croquis -->
         <div>
@@ -1968,6 +2038,20 @@ async function withButtonLoading(btn, asyncFn, loadingText = 'Procesando...') {
 
 
 // ==================== FUNCIONALIDAD 5: ROTACIÓN RÁPIDA DE POTRERO ====================
+
+function openMovePaddock(batchId) {
+  state.selectedMangaBatchId = batchId;
+  const batch = (state.batches || []).find(b => b.id === batchId);
+  const qtyInput = document.getElementById('moveQuantityInput');
+  if (qtyInput && batch) {
+    qtyInput.value = batch.head_count || 1;
+  }
+  const modal = document.getElementById('movePaddockModal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    updateMovePaddockPreview();
+  }
+}
 
 function openMovePaddockFor(paddockId) {
   const batch = state.batches.find(b => b.paddock_id === paddockId);
@@ -4092,3 +4176,690 @@ function saveEstanciaSettings() {
   showToast('Datos del establecimiento actualizados', 'success');
   lucide.createIcons();
 }
+
+// ==================== FUNCIONALIDAD A: MOTOR DE DECISIÓN & INTELIGENCIA ====================
+
+let rawIntelProjections = [];
+
+async function loadDashboardIntelligencePreview() {
+  try {
+    const res = await fetch('/api/intelligence/slaughter-projections');
+    if (!res.ok) return;
+    const data = await res.json();
+    const readyEl = document.getElementById('dashIntelReady');
+    const badgeEl = document.getElementById('dashIntelBadge');
+    const descEl = document.getElementById('dashIntelDesc');
+    if (readyEl) readyEl.textContent = `${data.total_ready_for_slaughter} listos para venta`;
+    if (badgeEl) {
+      if (data.total_ready_for_slaughter > 0) {
+        badgeEl.textContent = `🎯 ${data.total_ready_for_slaughter} Faena Inmediata`;
+        badgeEl.className = 'text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full';
+      } else {
+        badgeEl.textContent = `🌱 En Engorde (~${data.average_days_to_finish}d)`;
+        badgeEl.className = 'text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full';
+      }
+    }
+    if (descEl) {
+      descEl.textContent = `Demanda de forraje: ${data.herd_daily_intake_tons_dm} ton MS/d • ${data.total_anomalies} desvíos clínicos detectados.`;
+    }
+  } catch (e) {
+    console.error('Error al cargar preview IA:', e);
+  }
+}
+
+async function loadDashboardEconomicsPreview() {
+  try {
+    const res = await fetch('/api/economics/summary');
+    if (!res.ok) return;
+    const data = await res.json();
+    const valEl = document.getElementById('dashEconValuation');
+    const marginEl = document.getElementById('dashEconMargin');
+    const costKgEl = document.getElementById('dashEconCostKg');
+    if (valEl) valEl.textContent = `$${data.total_livestock_valuation.toLocaleString()}`;
+    if (marginEl) marginEl.textContent = `(${data.projected_gross_margin_pct}% margen est.)`;
+    if (costKgEl) costKgEl.textContent = `$${data.cost_per_kg_produced.toLocaleString()}/kg costo prod.`;
+  } catch (e) {
+    console.error('Error al cargar preview finanzas:', e);
+  }
+}
+
+async function loadIntelligenceData() {
+  try {
+    const [projRes, rotRes] = await Promise.all([
+      fetch('/api/intelligence/slaughter-projections'),
+      fetch('/api/intelligence/rotation-advice')
+    ]);
+
+    if (projRes.ok) {
+      const pData = await projRes.json();
+      rawIntelProjections = pData.projections || [];
+
+      // KPIs
+      const readyEl = document.getElementById('intelReadyCount');
+      const fatEl = document.getElementById('intelFatteningCount');
+      const daysEl = document.getElementById('intelAvgDaysFinish');
+      const forageEl = document.getElementById('intelForageDemand');
+      const anomEl = document.getElementById('intelAnomaliesCount');
+
+      if (readyEl) readyEl.textContent = pData.total_ready_for_slaughter;
+      if (fatEl) fatEl.textContent = pData.total_in_fattening;
+      if (daysEl) daysEl.textContent = `~${pData.average_days_to_finish} días prom. a faena`;
+      if (forageEl) forageEl.textContent = pData.herd_daily_intake_tons_dm;
+      if (anomEl) anomEl.textContent = pData.total_anomalies;
+
+      // Anomalías Clínicas
+      const anomBox = document.getElementById('intelAnomaliesContainer');
+      const anomList = document.getElementById('intelAnomaliesList');
+      if (anomBox && anomList) {
+        if (pData.anomalies && pData.anomalies.length > 0) {
+          anomBox.classList.remove('hidden');
+          anomList.innerHTML = pData.anomalies.map(a => `
+            <div class="p-3.5 rounded-xl border border-rose-500/40 bg-rose-500/10 dark:bg-rose-950/40 flex items-start space-x-3">
+              <div class="p-2 bg-rose-500 text-white rounded-lg flex-shrink-0">
+                <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+              </div>
+              <div class="flex-1">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-black text-rose-900 dark:text-rose-200">Caravana ${a.tag_number} (${a.name})</h4>
+                  <span class="text-[10px] font-bold uppercase tracking-wider bg-rose-500/20 text-rose-700 dark:text-rose-300 px-2 py-0.5 rounded">${a.type}</span>
+                </div>
+                <p class="text-xs text-rose-800 dark:text-rose-300 mt-1">${a.detail}</p>
+                <div class="mt-2 text-[11px] font-bold text-rose-900 dark:text-rose-200 bg-white/60 dark:bg-slate-900/60 p-2 rounded-lg border border-rose-500/20">
+                  🩺 Acción sugerida: ${a.action_required}
+                </div>
+              </div>
+            </div>
+          `).join('');
+        } else {
+          anomBox.classList.add('hidden');
+        }
+      }
+
+      renderIntelAnimalsTable(rawIntelProjections);
+    }
+
+    if (rotRes.ok) {
+      const rData = await rotRes.json();
+      const rotList = document.getElementById('intelRotationList');
+      if (rotList) {
+        const recs = rData.rotation_recommendations || [];
+        if (recs.length === 0) {
+          rotList.innerHTML = `
+            <div class="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-center">
+              <span class="text-sm font-bold text-emerald-800 dark:text-emerald-300">🌿 Régimen forrajero equilibrado</span>
+              <p class="text-xs text-emerald-700 dark:text-emerald-400 mt-1">Todos los potreros se encuentran dentro de los tiempos sustentables de pastoreo. No se requieren traslados urgentes.</p>
+            </div>
+          `;
+        } else {
+          rotList.innerHTML = recs.map(r => `
+            <div class="p-4 rounded-xl border ${r.priority === 'alta' ? 'border-rose-400 bg-rose-50/50 dark:bg-rose-950/20 dark:border-rose-800' : 'border-amber-400 bg-amber-50/50 dark:bg-amber-950/20 dark:border-amber-800'} flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div class="space-y-1.5 flex-1">
+                <div class="flex items-center space-x-2">
+                  <span class="text-[10px] uppercase font-black px-2 py-0.5 rounded-full ${r.priority === 'alta' ? 'bg-rose-500 text-white' : 'bg-amber-500 text-white'}">
+                    ${r.priority === 'alta' ? '🔴 Rotación Crítica' : '🟡 Planificar'}
+                  </span>
+                  <span class="text-xs font-bold text-slate-700 dark:text-slate-300">Lote: ${r.batch_name} (${r.head_count} cab)</span>
+                </div>
+                <h4 class="text-sm font-black text-slate-900 dark:text-white">${r.action_text}</h4>
+                <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">${r.technical_justification}</p>
+                <div class="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  <span class="bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">Origen: ${r.origin_paddock} (${r.origin_grazing_days}d pastoreo)</span>
+                  <span class="bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">Destino: ${r.destination_paddock} (${r.destination_rest_days || 0}d descanso)</span>
+                </div>
+              </div>
+              <button onclick="switchTab('hacienda'); openBatchMoveModalByName('${r.batch_name}', '${r.destination_paddock}')" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-bold text-xs rounded-xl transition flex items-center justify-center space-x-1.5 whitespace-nowrap shadow-sm">
+                <i data-lucide="arrow-right-left" class="w-3.5 h-3.5"></i>
+                <span>Mover Hacienda</span>
+              </button>
+            </div>
+          `).join('');
+        }
+      }
+    }
+
+    if (window.lucide) window.lucide.createIcons();
+  } catch (err) {
+    console.error('Error al cargar datos de IA:', err);
+    showToast('Error al procesar algoritmos de IA', 'error');
+  }
+}
+
+function renderIntelAnimalsTable(list) {
+  const tbody = document.getElementById('intelAnimalsTableBody');
+  if (!tbody) return;
+
+  if (!list || list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="9" class="p-4 text-center text-slate-400">No se encontraron animales registrados</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = list.map(a => {
+    let badgeClass = 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-300 dark:border-sky-800';
+    if (a.status_code === 'listo_para_faena') {
+      badgeClass = 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800';
+    } else if (a.status_code === 'alerta_perdida_peso') {
+      badgeClass = 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800';
+    } else if (a.status_code === 'estancado') {
+      badgeClass = 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800';
+    }
+
+    const gdpText = a.gdp_kg_day != null ? `${a.gdp_kg_day > 0 ? '+' : ''}${a.gdp_kg_day.toFixed(2)} kg/d` : 'Sin datos';
+
+    return `
+      <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+        <td class="py-3 px-4 font-bold text-slate-900 dark:text-white">
+          <div class="flex items-center space-x-1.5">
+            <span class="font-mono">${a.tag_number}</span>
+          </div>
+          <span class="text-[11px] text-slate-400 font-normal block">${a.name || a.breed || ''}</span>
+        </td>
+        <td class="py-3 px-3">
+          <span class="font-semibold block">${a.batch_name || 'Sin lote'}</span>
+          <span class="text-[11px] text-slate-400">${a.paddock_name || 'Sin potrero'}</span>
+        </td>
+        <td class="py-3 px-3 font-bold text-slate-900 dark:text-white">${a.weight_kg} kg</td>
+        <td class="py-3 px-3 text-slate-500">${a.target_weight_kg} kg</td>
+        <td class="py-3 px-3 font-mono font-bold ${a.gdp_kg_day < 0 ? 'text-rose-600' : 'text-slate-700 dark:text-slate-300'}">${gdpText}</td>
+        <td class="py-3 px-3 font-bold">${a.days_to_slaughter <= 0 ? '🎯 0 días' : `${a.days_to_slaughter} días`}</td>
+        <td class="py-3 px-3 font-mono text-slate-500">${a.projected_slaughter_date}</td>
+        <td class="py-3 px-3 text-slate-500">${a.daily_intake_kg_dm} kg MS/d</td>
+        <td class="py-3 px-4 text-right">
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider inline-block ${badgeClass}">
+            ${a.status_badge}
+          </span>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function filterIntelAnimals() {
+  const query = (document.getElementById('intelAnimalSearch')?.value || '').toLowerCase().trim();
+  if (!query) {
+    renderIntelAnimalsTable(rawIntelProjections);
+    return;
+  }
+  const filtered = rawIntelProjections.filter(a =>
+    (a.tag_number && a.tag_number.toLowerCase().includes(query)) ||
+    (a.name && a.name.toLowerCase().includes(query)) ||
+    (a.batch_name && a.batch_name.toLowerCase().includes(query)) ||
+    (a.paddock_name && a.paddock_name.toLowerCase().includes(query))
+  );
+  renderIntelAnimalsTable(filtered);
+}
+
+// ==================== FUNCIONALIDAD C: FINANZAS & MARGEN BRUTO ====================
+
+async function loadEconomicsData() {
+  try {
+    const [summaryRes, pricesRes, batchesRes] = await Promise.all([
+      fetch('/api/economics/summary'),
+      fetch('/api/economics/market-prices'),
+      fetch('/api/economics/batch-margins')
+    ]);
+
+    if (summaryRes.ok) {
+      const s = await summaryRes.json();
+      document.getElementById('econTotalValuation').textContent = `$${s.total_livestock_valuation.toLocaleString()}`;
+      document.getElementById('econTotalWeight').textContent = `${s.total_weight_kg.toLocaleString()} kg en pie (${s.total_heads} cab)`;
+      document.getElementById('econAvgPriceKg').textContent = `$${s.weighted_avg_price_per_kg.toLocaleString()}`;
+      document.getElementById('econValuePerHead').textContent = `$${s.avg_value_per_head.toLocaleString()}`;
+      document.getElementById('econGrossMargin').textContent = `$${s.projected_gross_margin.toLocaleString()}`;
+      document.getElementById('econGrossMarginPct').textContent = `${s.projected_gross_margin_pct}% s/ventas`;
+      document.getElementById('econCostPerKg').textContent = `$${s.cost_per_kg_produced.toLocaleString()}`;
+    }
+
+    if (pricesRes.ok) {
+      const prices = await pricesRes.json();
+      const listEl = document.getElementById('econMarketPricesList');
+      if (listEl) {
+        listEl.innerHTML = prices.map(p => `
+          <div class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+            <div>
+              <span class="text-xs font-bold text-slate-800 dark:text-slate-200 block">${p.category_name}</span>
+              <span class="text-[10px] text-slate-400">Actualizado: ${(p.updated_at || '').substring(0, 10)}</span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <span class="text-xs font-semibold text-slate-400">$</span>
+              <input type="number" step="10" id="inputPrice_${p.category_name}" value="${p.price_per_kg}" class="w-20 text-xs font-bold font-mono py-1 px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500 text-right">
+              <button onclick="saveMarketPrice('${p.category_name}')" class="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-bold transition shadow-xs">
+                Guardar
+              </button>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    if (batchesRes.ok) {
+      const batches = await batchesRes.json();
+      const tbody = document.getElementById('econBatchTableBody');
+      if (tbody) {
+        tbody.innerHTML = batches.map(b => `
+          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+            <td class="py-3 px-4 font-bold text-slate-900 dark:text-white">
+              ${b.batch_name}
+              <span class="text-[11px] text-slate-400 font-normal block">${b.paddock_name}</span>
+            </td>
+            <td class="py-3 px-3 text-slate-600 dark:text-slate-300 font-medium">${b.category_name}</td>
+            <td class="py-3 px-3 font-bold">${b.head_count} cab</td>
+            <td class="py-3 px-3 font-bold text-emerald-600 dark:text-emerald-400">$${b.valuation.toLocaleString()}</td>
+            <td class="py-3 px-3 font-mono text-slate-500">$${b.health_expenses.toLocaleString()}</td>
+            <td class="py-3 px-4 text-right">
+              <span class="font-bold text-slate-900 dark:text-white block">$${b.estimated_margin.toLocaleString()}</span>
+              <span class="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">$${b.margin_per_head.toLocaleString()} /cab</span>
+            </td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    if (window.lucide) window.lucide.createIcons();
+  } catch (err) {
+    console.error('Error al cargar datos económicos:', err);
+    showToast('Error al cargar datos financieros', 'error');
+  }
+}
+
+async function saveMarketPrice(categoryName) {
+  const input = document.getElementById(`inputPrice_${categoryName}`);
+  if (!input) return;
+  const price = parseFloat(input.value);
+  if (isNaN(price) || price <= 0) {
+    showToast('El precio debe ser un número mayor a cero', 'error');
+    return;
+  }
+
+  try {
+    const res = await fetch(`/api/economics/market-prices/${encodeURIComponent(categoryName)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ price_per_kg: price })
+    });
+    if (!res.ok) throw new Error();
+    showToast(`Precio de ${categoryName} actualizado a $${price}/kg`, 'success');
+    loadEconomicsData();
+    loadDashboardEconomicsPreview();
+  } catch (e) {
+    showToast('Error al actualizar el precio de mercado', 'error');
+  }
+}
+
+function openBatchMoveModalByName(batchName, destinationPaddockName) {
+  const batch = (state.batches || []).find(b => b.name === batchName);
+  if (batch) {
+    openBatchMoveModal(batch.id);
+  } else {
+    showToast(`Seleccione el lote ${batchName} en la lista`, 'info');
+  }
+}
+
+
+// ==========================================================================
+// AGROSTOCK DESIGN SYSTEM v3.0 - LOGICA INDUSTRIAL AGTECH & MODOS DE CAMPO
+// ==========================================================================
+
+// 1. MOTOR HÁPTICO INDUSTRIAL (VIBRACIÓN EN CAMPO)
+function hapticFeedback(type = 'light') {
+  if (!navigator.vibrate) return;
+  try {
+    switch (type) {
+      case 'light':
+        navigator.vibrate(35);
+        break;
+      case 'success':
+        navigator.vibrate([35, 45, 70]);
+        break;
+      case 'warning':
+      case 'danger':
+        navigator.vibrate([80, 50, 100]);
+        break;
+    }
+  } catch (e) {}
+}
+
+// 2. MODO ALTO CONTRASTE SOLAR (PLENO SOL DE MEDIODÍA)
+function toggleSolarMode() {
+  const isSolar = document.documentElement.classList.toggle('solar-mode');
+  localStorage.setItem('agrostock_solar_mode', isSolar ? 'true' : 'false');
+  hapticFeedback('success');
+  const btn = document.getElementById('solarToggleBtn');
+  if (btn) {
+    btn.classList.toggle('bg-amber-400', isSolar);
+    btn.classList.toggle('text-black', isSolar);
+  }
+  showToast(isSolar ? '☀️ Modo Alto Contraste Solar activado' : '🌙 Modo Solar desactivado', 'info');
+}
+
+function initSolarMode() {
+  if (localStorage.getItem('agrostock_solar_mode') === 'true') {
+    document.documentElement.classList.add('solar-mode');
+    const btn = document.getElementById('solarToggleBtn');
+    if (btn) {
+      btn.classList.add('bg-amber-400', 'text-black');
+    }
+  }
+}
+
+// 3. ANIMADOR DE CONTADORES NUMÉRICOS (COUNT-UP ANIMATION FINTECH)
+function animateCountUp(el, endVal, duration = 750, decimals = 0, suffix = '') {
+  if (!el) return;
+  const target = parseFloat(endVal) || 0;
+  const current = parseFloat(el.getAttribute('data-count-val') || '0');
+  const startTimestamp = performance.now();
+
+  function step(timestamp) {
+    const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+    const easeOut = 1 - Math.pow(1 - progress, 3);
+    const val = current + (target - current) * easeOut;
+    el.textContent = (decimals > 0 ? val.toFixed(decimals) : Math.round(val).toLocaleString()) + suffix;
+    if (progress < 1) {
+      requestAnimationFrame(step);
+    } else {
+      el.setAttribute('data-count-val', target);
+    }
+  }
+  requestAnimationFrame(step);
+}
+
+// 4. CONTROLADOR DE ROLES RBAC & MULTI-TENANCY VISUAL
+let activeTenantId = localStorage.getItem('agrostock_active_tenant') || '00000000-0000-0000-0000-000000000001';
+
+function toggleRoleDropdown() {
+  const menu = document.getElementById('roleDropdownMenu');
+  if (menu) menu.classList.toggle('hidden');
+}
+
+function closeRoleDropdown() {
+  const menu = document.getElementById('roleDropdownMenu');
+  if (menu) menu.classList.add('hidden');
+}
+
+function toggleTenantDropdown() {
+  const menu = document.getElementById('tenantDropdownMenu');
+  if (menu) menu.classList.toggle('hidden');
+}
+
+function selectTenant(tenantId, tenantName) {
+  activeTenantId = tenantId;
+  localStorage.setItem('agrostock_active_tenant', tenantId);
+  const nameEl = document.getElementById('navTenantName');
+  if (nameEl) nameEl.textContent = tenantName;
+  const menu = document.getElementById('tenantDropdownMenu');
+  if (menu) menu.classList.add('hidden');
+  hapticFeedback('success');
+  showToast(`Establecimiento activo: ${tenantName}`, 'success');
+  refreshData();
+}
+
+function switchActiveRole(newRole) {
+  activeUserRole = newRole;
+  localStorage.setItem('agrostock_active_role', newRole);
+  updateRoleBadgeUI();
+  applyRBACPermissions(newRole);
+  closeRoleDropdown();
+  hapticFeedback('success');
+  showToast(`Rol cambiado a ${newRole} (Simulación)`, 'info');
+}
+
+function updateRoleBadgeUI() {
+  const pill = document.getElementById('roleSwitcherPill');
+  const icon = document.getElementById('roleBadgeIcon');
+  const text = document.getElementById('roleBadgeText');
+  if (!pill || !icon || !text) return;
+
+  pill.className = 'px-2.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition active:scale-95 shadow-xs ';
+
+  switch (activeUserRole) {
+    case 'OWNER':
+      pill.className += 'badge-role-owner';
+      icon.textContent = '👑';
+      text.textContent = 'OWNER';
+      break;
+    case 'VET':
+      pill.className += 'badge-role-vet';
+      icon.textContent = '🩺';
+      text.textContent = 'VET';
+      break;
+    case 'FOREMAN':
+      pill.className += 'badge-role-foreman';
+      icon.textContent = '🤠';
+      text.textContent = 'FOREMAN';
+      break;
+    case 'VIEWER':
+      pill.className += 'badge-role-viewer';
+      icon.textContent = '📊';
+      text.textContent = 'VIEWER';
+      break;
+  }
+}
+
+function applyRBACPermissions(role) {
+  const currentRole = role || activeUserRole || 'OWNER';
+  const allowedTabs = ROLE_TABS[currentRole] || ROLE_TABS.OWNER;
+
+  // 1. Visibilidad granular de botones de pestañas (Sidebar Desktop, Mobile Drawer y Bottom Bar)
+  document.querySelectorAll('[data-tab]').forEach(btn => {
+    const tabName = btn.getAttribute('data-tab');
+    const isAllowed = allowedTabs.includes(tabName);
+    btn.classList.toggle('hidden', !isAllowed);
+  });
+
+  // 2. Ocultar encabezados y grupos del sidebar si todas las pestañas de esa sección quedan invisibles
+  document.querySelectorAll('.sidebar-nav-group').forEach(group => {
+    const tabsInGroup = group.querySelectorAll('[data-tab]');
+    const hasVisibleTab = Array.from(tabsInGroup).some(btn => !btn.classList.contains('hidden'));
+    group.classList.toggle('hidden', !hasVisibleTab);
+  });
+
+  // 3. Redirección automática si la pestaña activa no está permitida para el nuevo rol
+  const currentActiveTab = getCurrentTab();
+  if (!allowedTabs.includes(currentActiveTab)) {
+    const fallbackTab = allowedTabs[0] || 'dashboard';
+    switchTab(fallbackTab);
+  }
+
+  // 4. Banner para rol VIEWER
+  const viewerBanner = document.getElementById('viewerReadOnlyBanner');
+  if (viewerBanner) {
+    viewerBanner.classList.toggle('hidden', currentRole !== 'VIEWER');
+  }
+
+  // 5. Control granular de botones según rol (deshabilitar botones de escritura en VIEWER)
+  const isViewer = currentRole === 'VIEWER';
+  document.querySelectorAll('.btn-write-action').forEach(btn => {
+    btn.disabled = isViewer;
+    btn.classList.toggle('opacity-50', isViewer);
+    btn.classList.toggle('cursor-not-allowed', isViewer);
+  });
+}
+
+function initRBACUI() {
+  updateRoleBadgeUI();
+  applyRBACPermissions(activeUserRole);
+  document.addEventListener('click', (e) => {
+    const rolePill = document.getElementById('roleSwitcherPill');
+    const roleMenu = document.getElementById('roleDropdownMenu');
+    if (rolePill && roleMenu && !rolePill.contains(e.target) && !roleMenu.contains(e.target)) {
+      roleMenu.classList.add('hidden');
+    }
+    const tenantBtn = document.getElementById('tenantDropdownBtn');
+    const tenantMenu = document.getElementById('tenantDropdownMenu');
+    if (tenantBtn && tenantMenu && !tenantBtn.contains(e.target) && !tenantMenu.contains(e.target)) {
+      tenantMenu.classList.add('hidden');
+    }
+  });
+}
+
+// 5. CROQUIS 2D: DRAG & DROP Y MAPA DE CALOR (HEATMAP)
+state.showHeatmap = false;
+let draggedPaddockInfo = null;
+
+function togglePaddockHeatmap() {
+  state.showHeatmap = !state.showHeatmap;
+  const btn = document.getElementById('btnHeatmapToggle');
+  if (btn) {
+    btn.classList.toggle('bg-amber-500', state.showHeatmap);
+    btn.classList.toggle('text-white', state.showHeatmap);
+  }
+  hapticFeedback('light');
+  if (state.summary && state.summary.paddocks) {
+    renderPaddockCroquis(state.summary.paddocks);
+  }
+}
+
+function getPaddockHeatmapClass(rate) {
+  if (rate >= 1.25) return 'heatmap-critical';
+  if (rate >= 0.8) return 'heatmap-warning';
+  if (rate >= 0.4) return 'heatmap-optimal';
+  return 'heatmap-low';
+}
+
+function handlePaddockDragStart(e, paddockId, paddockName, batchName, heads) {
+  draggedPaddockInfo = { id: paddockId, name: paddockName, batchName, heads };
+  e.dataTransfer.setData('text/plain', paddockId);
+  e.dataTransfer.effectAllowed = 'move';
+  hapticFeedback('light');
+}
+
+function handlePaddockDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const target = e.currentTarget;
+  if (!target.classList.contains('drag-over')) {
+    target.classList.add('drag-over');
+  }
+}
+
+function handlePaddockDragLeave(e) {
+  e.currentTarget.classList.remove('drag-over');
+}
+
+function handlePaddockDrop(e, destPaddockId, destPaddockName) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('drag-over');
+  if (!draggedPaddockInfo || draggedPaddockInfo.id === destPaddockId) return;
+
+  hapticFeedback('success');
+  openQuickPaddockTransferModal(draggedPaddockInfo, destPaddockId, destPaddockName);
+}
+
+let pendingTransfer = null;
+
+function openQuickPaddockTransferModal(originInfo, destId, destName) {
+  pendingTransfer = { originId: originInfo.id, destId, heads: originInfo.heads };
+  document.getElementById('transferOriginName').textContent = originInfo.name;
+  document.getElementById('transferDestName').textContent = destName;
+  document.getElementById('transferHeadsCount').textContent = `${originInfo.heads} cabezas (${originInfo.batchName})`;
+  document.getElementById('quickTransferDesc').textContent = `¿Confirmar rotación de ${originInfo.heads} cabezas?`;
+  document.getElementById('quickTransferModal').classList.remove('hidden');
+}
+
+function closeQuickTransferModal() {
+  document.getElementById('quickTransferModal').classList.add('hidden');
+  pendingTransfer = null;
+}
+
+async function confirmQuickTransfer() {
+  if (!pendingTransfer) return;
+  try {
+    const res = await fetch('/api/batches/move', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        destination_paddock_id: pendingTransfer.destId,
+        quantity: pendingTransfer.heads
+      })
+    });
+    if (!res.ok) throw new Error();
+    hapticFeedback('success');
+    showToast('Hacienda mudada de potrero exitosamente', 'success');
+    closeQuickTransferModal();
+    refreshData();
+  } catch (err) {
+    showToast('Error al trasladar hacienda', 'error');
+  }
+}
+
+// 6. TECLADO NUMÉRICO TÁCTIL (NUMPAD MANGA DE PESADA RÁPIDA)
+let numpadCurrentVal = '0';
+let activeWeighAnimalId = null;
+
+function openQuickWeighNumpad(animalId, tagNumber, currentWeight = 380) {
+  activeWeighAnimalId = animalId;
+  numpadCurrentVal = currentWeight ? String(currentWeight) : '0';
+  document.getElementById('numpadDisplayValue').textContent = numpadCurrentVal;
+  document.getElementById('numpadAnimalTag').textContent = tagNumber ? `Caravana: ${tagNumber}` : 'Pesaje Rápido en Manga';
+  document.getElementById('quickWeighNumpadModal').classList.remove('hidden');
+  hapticFeedback('light');
+}
+
+function closeQuickWeighNumpad() {
+  document.getElementById('quickWeighNumpadModal').classList.add('hidden');
+  activeWeighAnimalId = null;
+}
+
+function numpadPress(val) {
+  hapticFeedback('light');
+  if (numpadCurrentVal === '0' && val !== '.5') {
+    numpadCurrentVal = val;
+  } else if (val === '.5') {
+    if (!numpadCurrentVal.includes('.')) {
+      numpadCurrentVal += '.5';
+    }
+  } else {
+    if (numpadCurrentVal.length < 5) {
+      numpadCurrentVal += val;
+    }
+  }
+  document.getElementById('numpadDisplayValue').textContent = numpadCurrentVal;
+}
+
+function numpadBackspace() {
+  hapticFeedback('light');
+  if (numpadCurrentVal.length > 1) {
+    numpadCurrentVal = numpadCurrentVal.slice(0, -1);
+    if (numpadCurrentVal.endsWith('.')) {
+      numpadCurrentVal = numpadCurrentVal.slice(0, -1);
+    }
+  } else {
+    numpadCurrentVal = '0';
+  }
+  document.getElementById('numpadDisplayValue').textContent = numpadCurrentVal;
+}
+
+async function confirmNumpadWeigh() {
+  const weight = parseFloat(numpadCurrentVal);
+  if (isNaN(weight) || weight <= 0) {
+    showToast('Ingrese un peso válido', 'error');
+    return;
+  }
+
+  hapticFeedback('success');
+  if (soundEngine) soundEngine.playPositiveChime();
+
+  if (activeWeighAnimalId) {
+    try {
+      const res = await fetch(`/api/animals/${activeWeighAnimalId}/weigh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ weight_kg: weight, operator_name: 'Manga Táctil' })
+      });
+      if (!res.ok) throw new Error();
+      showToast(`Pesaje de ${weight} kg registrado`, 'success');
+      closeQuickWeighNumpad();
+      refreshData();
+    } catch (e) {
+      showToast('Error al registrar pesada', 'error');
+    }
+  } else {
+    showToast(`Pesada de ${weight} kg registrada en lote`, 'success');
+    closeQuickWeighNumpad();
+  }
+}
+
+// 7. INICIALIZADOR DE MODOS EN DOMContentLoaded
+document.addEventListener('DOMContentLoaded', () => {
+  initSolarMode();
+  initRBACUI();
+});

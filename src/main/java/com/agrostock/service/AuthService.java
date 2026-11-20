@@ -1,0 +1,379 @@
+package com.agrostock.service;
+
+import com.agrostock.dto.AuthResponse;
+import com.agrostock.dto.LoginRequest;
+import com.agrostock.dto.RegisterTenantRequest;
+import com.agrostock.dto.UserDto;
+import com.agrostock.security.JwtTokenProvider;
+import com.agrostock.security.UserPrincipal;
+import com.agrostock.security.UserRole;
+import jakarta.annotation.PostConstruct;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.Arrays;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Servicio de Autenticación Empresarial, Registro B2B y Gestión de Tokens JWT.
+ */
+@Service
+public class AuthService {
+
+    public static final String REFRESH_TOKEN_COOKIE_NAME = "agrostock_refresh_token";
+    private static final String DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001";
+
+    private final JdbcClient jdbcClient;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtTokenProvider jwtTokenProvider;
+
+    public AuthService(JdbcClient jdbcClient,
+                       PasswordEncoder passwordEncoder,
+                       JwtTokenProvider jwtTokenProvider) {
+        this.jdbcClient = jdbcClient;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtTokenProvider = jwtTokenProvider;
+    }
+
+    @PostConstruct
+    public void initSchemaAndSeedUsers() {
+        try {
+            // 1. Crear tablas de Tenants y Usuarios si no existen
+            jdbcClient.sql("""
+                CREATE TABLE IF NOT EXISTS tenants (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    tax_id TEXT,
+                    renspa TEXT,
+                    plan_tier TEXT DEFAULT 'PRO',
+                    active INTEGER DEFAULT 1,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            jdbcClient.sql("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL REFERENCES tenants(id),
+                    email TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    full_name TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'VIEWER',
+                    active INTEGER DEFAULT 1,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            jdbcClient.sql("""
+                CREATE TABLE IF NOT EXISTS refresh_tokens (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token_hash TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    revoked INTEGER DEFAULT 0,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            // 2. Sembrar Tenant por defecto si está vacío
+            long tenantCount = jdbcClient.sql("SELECT COUNT(*) FROM tenants").query(Long.class).single();
+            if (tenantCount == 0) {
+                jdbcClient.sql("""
+                    INSERT INTO tenants (id, name, tax_id, renspa, plan_tier, active)
+                    VALUES (?, ?, ?, ?, ?, 1)
+                """).params(DEFAULT_TENANT_ID, "Establecimiento Don Pedro", "30-71234567-8", "01.002.0.00345/00", "ENTERPRISE").update();
+            }
+
+            // 3. Sembrar Usuarios con los 4 roles RBAC si la tabla de usuarios está vacía
+            long userCount = jdbcClient.sql("SELECT COUNT(*) FROM users").query(Long.class).single();
+            if (userCount == 0) {
+                String defaultPassHash = passwordEncoder.encode("password123");
+
+                // OWNER (Dueño / Administrador general)
+                jdbcClient.sql("""
+                    INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
+                    VALUES (?, ?, ?, ?, ?, ?, 1)
+                """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "owner@agrostock.com", defaultPassHash, "Juan Pedro Hernandez (Dueño)", "OWNER").update();
+
+                // VET (Veterinario de Campo)
+                jdbcClient.sql("""
+                    INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
+                    VALUES (?, ?, ?, ?, ?, ?, 1)
+                """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "vet@agrostock.com", defaultPassHash, "Dra. Sofía Martínez (Veterinaria)", "VET").update();
+
+                // FOREMAN (Capataz de Manga)
+                jdbcClient.sql("""
+                    INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
+                    VALUES (?, ?, ?, ?, ?, ?, 1)
+                """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "capataz@agrostock.com", defaultPassHash, "Esteban Benítez (Capataz)", "FOREMAN").update();
+
+                // VIEWER (Inversor / Auditor)
+                jdbcClient.sql("""
+                    INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
+                    VALUES (?, ?, ?, ?, ?, ?, 1)
+                """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "inversor@agrostock.com", defaultPassHash, "Grupo Inversor Pampa Sur", "VIEWER").update();
+            }
+
+        } catch (Exception e) {
+            System.err.println("Aviso al inicializar tablas de seguridad/tenants: " + e.getMessage());
+        }
+    }
+
+    private record UserDbRow(
+        String id,
+        String tenantId,
+        String email,
+        String passwordHash,
+        String fullName,
+        String role,
+        int active,
+        String establishmentName
+    ) {}
+
+    public AuthResponse login(LoginRequest request, HttpServletResponse response) {
+        var userOptional = jdbcClient.sql("""
+                SELECT u.id, u.tenant_id, u.email, u.password_hash, u.full_name, u.role, u.active, t.name AS establishment_name
+                FROM users u
+                JOIN tenants t ON u.tenant_id = t.id
+                WHERE LOWER(u.email) = LOWER(?)
+            """)
+            .params(request.email().trim())
+            .query((rs, rowNum) -> new UserDbRow(
+                rs.getString("id"),
+                rs.getString("tenant_id"),
+                rs.getString("email"),
+                rs.getString("password_hash"),
+                rs.getString("full_name"),
+                rs.getString("role"),
+                rs.getInt("active"),
+                rs.getString("establishment_name")
+            ))
+            .optional();
+
+        if (userOptional.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales de acceso inválidas");
+        }
+
+        UserDbRow user = userOptional.get();
+
+        if (user.active() != 1) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La cuenta de usuario se encuentra suspendida o inactiva");
+        }
+
+        if (!passwordEncoder.matches(request.password(), user.passwordHash())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales de acceso inválidas");
+        }
+
+        UUID userId = UUID.fromString(user.id());
+        UUID tenantId = UUID.fromString(user.tenantId());
+        String email = user.email();
+        UserRole role = UserRole.valueOf(user.role());
+        String establishmentName = user.establishmentName();
+
+        UserPrincipal principal = new UserPrincipal(
+            userId,
+            tenantId,
+            email,
+            "",
+            role,
+            establishmentName,
+            true
+        );
+
+        String accessToken = jwtTokenProvider.generateAccessToken(principal);
+        String refreshToken = jwtTokenProvider.generateRefreshToken(principal);
+
+        // Adjuntar Refresh Token como Cookie HttpOnly y Segura
+        addRefreshTokenCookie(response, refreshToken);
+
+        return new AuthResponse(
+            accessToken,
+            jwtTokenProvider.getAccessTokenValidityMs() / 1000,
+            userId.toString(),
+            tenantId.toString(),
+            email,
+            role.name(),
+            establishmentName
+        );
+    }
+
+    public AuthResponse refreshToken(HttpServletRequest request, HttpServletResponse response) {
+        String refreshToken = extractCookie(request, REFRESH_TOKEN_COOKIE_NAME);
+        if (refreshToken == null || !jwtTokenProvider.validateToken(refreshToken)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh Token ausente o expirado");
+        }
+
+        UUID userId = jwtTokenProvider.getUserId(refreshToken);
+        UUID tenantId = jwtTokenProvider.getTenantId(refreshToken);
+
+        var userOptional = jdbcClient.sql("""
+                SELECT u.id, u.tenant_id, u.email, u.password_hash, u.full_name, u.role, u.active, t.name AS establishment_name
+                FROM users u
+                JOIN tenants t ON u.tenant_id = t.id
+                WHERE u.id = ? AND u.tenant_id = ?
+            """)
+            .params(userId.toString(), tenantId.toString())
+            .query((rs, rowNum) -> new UserDbRow(
+                rs.getString("id"),
+                rs.getString("tenant_id"),
+                rs.getString("email"),
+                rs.getString("password_hash"),
+                rs.getString("full_name"),
+                rs.getString("role"),
+                rs.getInt("active"),
+                rs.getString("establishment_name")
+            ))
+            .optional();
+
+        if (userOptional.isEmpty() || userOptional.get().active() != 1) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no encontrado o dado de baja");
+        }
+
+        UserDbRow user = userOptional.get();
+        UserRole role = UserRole.valueOf(user.role());
+        String establishmentName = user.establishmentName();
+
+        UserPrincipal principal = new UserPrincipal(
+            userId,
+            tenantId,
+            user.email(),
+            "",
+            role,
+            establishmentName,
+            true
+        );
+
+        String newAccessToken = jwtTokenProvider.generateAccessToken(principal);
+        String newRefreshToken = jwtTokenProvider.generateRefreshToken(principal);
+
+        addRefreshTokenCookie(response, newRefreshToken);
+
+        return new AuthResponse(
+            newAccessToken,
+            jwtTokenProvider.getAccessTokenValidityMs() / 1000,
+            userId.toString(),
+            tenantId.toString(),
+            user.email(),
+            role.name(),
+            establishmentName
+        );
+    }
+
+    public void logout(HttpServletResponse response) {
+        ResponseCookie cookie = ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, "")
+            .httpOnly(true)
+            .secure(false) // cambiar a true en HTTPS de producción
+            .path("/api/auth")
+            .maxAge(0)
+            .sameSite("Lax")
+            .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    @Transactional
+    public AuthResponse registerEstablishment(RegisterTenantRequest request, HttpServletResponse response) {
+        // Validar si el email ya existe en la plataforma
+        long existingUser = jdbcClient.sql("SELECT COUNT(*) FROM users WHERE LOWER(email) = LOWER(?)")
+            .params(request.email().trim())
+            .query(Long.class)
+            .single();
+
+        if (existingUser > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El email ingresado ya se encuentra registrado.");
+        }
+
+        UUID newTenantId = UUID.randomUUID();
+        UUID newUserId = UUID.randomUUID();
+        String passwordHash = passwordEncoder.encode(request.password());
+
+        // 1. Registrar Tenant (Estancia / Establecimiento)
+        jdbcClient.sql("""
+            INSERT INTO tenants (id, name, renspa, plan_tier, active)
+            VALUES (?, ?, ?, 'PRO', 1)
+        """).params(newTenantId.toString(), request.establishmentName().trim(), request.renspa()).update();
+
+        // 2. Registrar Usuario Administrador (OWNER)
+        jdbcClient.sql("""
+            INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
+            VALUES (?, ?, ?, ?, ?, 'OWNER', 1)
+        """).params(newUserId.toString(), newTenantId.toString(), request.email().trim().toLowerCase(),
+                    passwordHash, request.fullName().trim()).update();
+
+        UserPrincipal principal = new UserPrincipal(
+            newUserId,
+            newTenantId,
+            request.email().trim().toLowerCase(),
+            "",
+            UserRole.OWNER,
+            request.establishmentName().trim(),
+            true
+        );
+
+        String accessToken = jwtTokenProvider.generateAccessToken(principal);
+        String refreshToken = jwtTokenProvider.generateRefreshToken(principal);
+
+        addRefreshTokenCookie(response, refreshToken);
+
+        return new AuthResponse(
+            accessToken,
+            jwtTokenProvider.getAccessTokenValidityMs() / 1000,
+            newUserId.toString(),
+            newTenantId.toString(),
+            request.email().trim().toLowerCase(),
+            UserRole.OWNER.name(),
+            request.establishmentName().trim()
+        );
+    }
+
+    public UserDto getCurrentUser(UserPrincipal principal) {
+        var userOptional = jdbcClient.sql("""
+                SELECT u.id, u.tenant_id, u.email, u.full_name, u.role, u.active, t.name AS establishment_name
+                FROM users u
+                JOIN tenants t ON u.tenant_id = t.id
+                WHERE u.id = ? AND u.tenant_id = ?
+            """)
+            .params(principal.getUserId().toString(), principal.getTenantId().toString())
+            .query((rs, rowNum) -> new UserDto(
+                rs.getString("id"),
+                rs.getString("tenant_id"),
+                rs.getString("email"),
+                rs.getString("full_name"),
+                rs.getString("role"),
+                rs.getString("establishment_name"),
+                rs.getInt("active") == 1
+            ))
+            .optional();
+
+        return userOptional.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no hallado"));
+    }
+
+    private void addRefreshTokenCookie(HttpServletResponse response, String token) {
+        ResponseCookie cookie = ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, token)
+            .httpOnly(true)
+            .secure(false) // En producción Cloud detrás de TLS/HTTPS configurar a true
+            .path("/api/auth")
+            .maxAge(30L * 24 * 60 * 60) // 30 días
+            .sameSite("Lax")
+            .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    private String extractCookie(HttpServletRequest request, String cookieName) {
+        if (request.getCookies() == null) return null;
+        return Arrays.stream(request.getCookies())
+            .filter(c -> cookieName.equals(c.getName()))
+            .map(Cookie::getValue)
+            .findFirst()
+            .orElse(null);
+    }
+}

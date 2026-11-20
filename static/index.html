@@ -85,19 +85,35 @@
     <nav class="flex-1 overflow-y-auto p-3 space-y-4">
 
       <!-- Grupo 1: Monitoreo & Control -->
-      <div>
-        <div class="px-3 mb-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+      <div class="sidebar-nav-group">
+        <div class="sidebar-group-heading px-3 mb-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
           Control & Analítica
         </div>
         <div class="space-y-0.5">
-          <button onclick="switchTab('dashboard')" id="tab-dashboard" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('dashboard')" id="tab-dashboard" data-tab="dashboard" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="layout-dashboard" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Inicio / Panel</span>
             </div>
           </button>
 
-          <button onclick="switchTab('graficos')" id="tab-graficos" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('inteligencia')" id="tab-inteligencia" data-tab="inteligencia" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+            <div class="flex items-center space-x-3">
+              <i data-lucide="sparkles" class="w-4 h-4 text-indigo-500"></i>
+              <span>Decisión & IA Faena</span>
+            </div>
+            <span class="text-[9px] uppercase font-bold tracking-wider bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded-md border border-indigo-200 dark:border-indigo-800">IA</span>
+          </button>
+
+          <button onclick="switchTab('finanzas')" id="tab-finanzas" data-tab="finanzas" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+            <div class="flex items-center space-x-3">
+              <i data-lucide="badge-dollar-sign" class="w-4 h-4 text-emerald-500"></i>
+              <span>Finanzas & Margen</span>
+            </div>
+            <span class="text-[9px] uppercase font-bold tracking-wider bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800">$$$</span>
+          </button>
+
+          <button onclick="switchTab('graficos')" id="tab-graficos" data-tab="graficos" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="pie-chart" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Gráficos & KPI</span>
@@ -107,13 +123,13 @@
       </div>
 
       <!-- Grupo 2: Operaciones de Campo -->
-      <div>
-        <div class="px-3 mb-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+      <div class="sidebar-nav-group">
+        <div class="sidebar-group-heading px-3 mb-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
           Operaciones de Campo
         </div>
         <div class="space-y-0.5">
           <!-- Manga táctil -->
-          <button onclick="switchTab('manga')" id="tab-manga" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('manga')" id="tab-manga" data-tab="manga" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="smartphone" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Manga (Conteo Rápido)</span>
@@ -121,21 +137,21 @@
             <span class="text-[9px] uppercase font-bold tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-1.5 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80">Táctil</span>
           </button>
 
-          <button onclick="switchTab('croquis')" id="tab-croquis" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('croquis')" id="tab-croquis" data-tab="croquis" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="map" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Esquema 2D (Croquis)</span>
             </div>
           </button>
 
-          <button onclick="switchTab('hacienda')" id="tab-hacienda" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('hacienda')" id="tab-hacienda" data-tab="hacienda" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="layers" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Mis Vacas & Lotes</span>
             </div>
           </button>
 
-          <button onclick="switchTab('caravanas')" id="tab-caravanas" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('caravanas')" id="tab-caravanas" data-tab="caravanas" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="tag" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Caravanas (RFID)</span>
@@ -145,26 +161,26 @@
       </div>
 
       <!-- Grupo 3: Sanidad & Insumos -->
-      <div>
-        <div class="px-3 mb-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+      <div class="sidebar-nav-group">
+        <div class="sidebar-group-heading px-3 mb-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
           Sanidad & Farmacia
         </div>
         <div class="space-y-0.5">
-          <button onclick="switchTab('sanidad')" id="tab-sanidad" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('sanidad')" id="tab-sanidad" data-tab="sanidad" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="syringe" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Vacunar / Curar</span>
             </div>
           </button>
 
-          <button onclick="switchTab('tratamientos')" id="tab-tratamientos" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('tratamientos')" id="tab-tratamientos" data-tab="tratamientos" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="clipboard-list" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Libro Sanitario</span>
             </div>
           </button>
 
-          <button onclick="switchTab('farmacia')" id="tab-farmacia" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('farmacia')" id="tab-farmacia" data-tab="farmacia" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="package" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Comida y Remedios</span>
@@ -174,19 +190,19 @@
       </div>
 
       <!-- Grupo 4: Logística & Auditoría -->
-      <div>
-        <div class="px-3 mb-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+      <div class="sidebar-nav-group">
+        <div class="sidebar-group-heading px-3 mb-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
           Logística & Historial
         </div>
         <div class="space-y-0.5">
-          <button onclick="switchTab('guias')" id="tab-guias" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('guias')" id="tab-guias" data-tab="guias" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="truck" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Guía de Carga (DTA)</span>
             </div>
           </button>
 
-          <button onclick="switchTab('historial')" id="tab-historial" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('historial')" id="tab-historial" data-tab="historial" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="file-text" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Historial</span>
@@ -230,50 +246,58 @@
 
     <!-- Menú Móvil -->
     <nav class="flex-1 overflow-y-auto p-3 space-y-1">
-      <button onclick="switchTab('dashboard')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <button onclick="switchTab('dashboard')" data-tab="dashboard" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
         <i data-lucide="layout-dashboard" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
         <span>Inicio</span>
       </button>
-      <button onclick="switchTab('manga')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <button onclick="switchTab('inteligencia')" data-tab="inteligencia" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+        <i data-lucide="sparkles" class="w-4 h-4 text-indigo-500"></i>
+        <span>Decisión & IA Faena</span>
+      </button>
+      <button onclick="switchTab('finanzas')" data-tab="finanzas" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+        <i data-lucide="badge-dollar-sign" class="w-4 h-4 text-emerald-500"></i>
+        <span>Finanzas & Margen</span>
+      </button>
+      <button onclick="switchTab('manga')" data-tab="manga" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
         <div class="flex items-center space-x-3">
           <i data-lucide="smartphone" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
           <span>Manga (Conteo Rápido)</span>
         </div>
         <span class="text-[9px] uppercase font-bold tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-1.5 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80">Táctil</span>
       </button>
-      <button onclick="switchTab('croquis')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <button onclick="switchTab('croquis')" data-tab="croquis" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
         <i data-lucide="map" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
         <span>Esquema 2D (Croquis)</span>
       </button>
-      <button onclick="switchTab('graficos')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <button onclick="switchTab('graficos')" data-tab="graficos" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
         <i data-lucide="pie-chart" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
         <span>Gráficos & KPI</span>
       </button>
-      <button onclick="switchTab('hacienda')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <button onclick="switchTab('hacienda')" data-tab="hacienda" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
         <i data-lucide="layers" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
         <span>Mis Vacas & Lotes</span>
       </button>
-      <button onclick="switchTab('caravanas')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <button onclick="switchTab('caravanas')" data-tab="caravanas" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
         <i data-lucide="tag" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
         <span>Caravanas (RFID)</span>
       </button>
-      <button onclick="switchTab('sanidad')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <button onclick="switchTab('sanidad')" data-tab="sanidad" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
         <i data-lucide="syringe" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
         <span>Vacunar / Curar</span>
       </button>
-      <button onclick="switchTab('tratamientos')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <button onclick="switchTab('tratamientos')" data-tab="tratamientos" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
         <i data-lucide="clipboard-list" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
         <span>Libro Sanitario</span>
       </button>
-      <button onclick="switchTab('farmacia')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <button onclick="switchTab('farmacia')" data-tab="farmacia" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
         <i data-lucide="package" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
         <span>Comida y Remedios</span>
       </button>
-      <button onclick="switchTab('guias')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <button onclick="switchTab('guias')" data-tab="guias" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
         <i data-lucide="truck" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
         <span>Guía de Carga (DTA)</span>
       </button>
-      <button onclick="switchTab('historial')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+      <button onclick="switchTab('historial')" data-tab="historial" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
         <i data-lucide="file-text" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
         <span>Historial</span>
       </button>
@@ -309,8 +333,73 @@
         </button>
       </div>
 
-      <!-- Derecha: Acciones Rápidas (Tema, Excel, Backup, Refrescar) -->
+      <!-- Centro: Selector de Establecimiento & Switcher de Roles RBAC -->
+      <div class="flex items-center space-x-2">
+        <!-- Selector de Estancia (Tenant) -->
+        <div class="relative">
+          <button id="tenantDropdownBtn" onclick="toggleTenantDropdown()" class="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 transition" title="Cambiar Establecimiento Ganadero">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span id="navTenantName" class="truncate max-w-[130px] sm:max-w-[160px]">Establecimiento Don Pedro</span>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+          </button>
+          <!-- Menú Flotante de Estancias -->
+          <div id="tenantDropdownMenu" class="hidden absolute left-0 mt-2 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl z-50 p-2 space-y-1">
+            <div class="px-2 py-1 text-[10px] font-black uppercase text-slate-400 tracking-wider">Tus Establecimientos</div>
+            <button onclick="selectTenant('00000000-0000-0000-0000-000000000001', 'Establecimiento Don Pedro')" class="w-full flex items-center justify-between p-2 rounded-xl text-xs font-bold hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-400 text-left">
+              <span>🌾 Don Pedro (Principal)</span>
+              <span class="text-[9px] bg-emerald-100 dark:bg-emerald-950 px-1.5 py-0.5 rounded font-black">ACTIVO</span>
+            </button>
+            <button onclick="selectTenant('a1b2c3d4-0000-0000-0000-000000000002', 'Cabaña Los Ombúes')" class="w-full flex items-center justify-between p-2 rounded-xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-left">
+              <span>🐂 Cabaña Los Ombúes</span>
+              <span class="text-[9px] text-slate-400">Cambiar</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Pastilla de Rol RBAC Activo (1-Click Switcher) -->
+        <div class="relative">
+          <button id="roleSwitcherPill" onclick="toggleRoleDropdown()" class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition active:scale-95 badge-role-owner shadow-xs" title="Rol actual / Haz clic para cambiar de rol y auditar permisos">
+            <span id="roleBadgeIcon">👑</span>
+            <span id="roleBadgeText">OWNER</span>
+            <i data-lucide="chevrons-up-down" class="w-3 h-3 opacity-60"></i>
+          </button>
+          <!-- Dropdown Selector de Rol RBAC -->
+          <div id="roleDropdownMenu" class="hidden absolute right-0 mt-2 w-60 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl z-50 p-2 space-y-1">
+            <div class="px-2 py-1 text-[10px] font-black uppercase text-slate-400 tracking-wider">Simular Rol RBAC</div>
+            <button onclick="switchActiveRole('OWNER')" class="w-full flex items-center justify-between p-2 rounded-xl text-xs font-bold hover:bg-blue-50 dark:hover:bg-slate-800 text-blue-600 dark:text-blue-400 text-left">
+              <span>👑 OWNER (Dueño Total)</span>
+              <span class="text-[9px] bg-blue-100 dark:bg-blue-900/40 px-1.5 py-0.5 rounded">Finanzas</span>
+            </button>
+            <button onclick="switchActiveRole('VET')" class="w-full flex items-center justify-between p-2 rounded-xl text-xs font-bold hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-600 dark:text-emerald-400 text-left">
+              <span>🩺 VET (Veterinario)</span>
+              <span class="text-[9px] bg-emerald-100 dark:bg-emerald-900/40 px-1.5 py-0.5 rounded">Sanidad</span>
+            </button>
+            <button onclick="switchActiveRole('FOREMAN')" class="w-full flex items-center justify-between p-2 rounded-xl text-xs font-bold hover:bg-amber-50 dark:hover:bg-slate-800 text-amber-600 dark:text-amber-400 text-left">
+              <span>🤠 FOREMAN (Capataz)</span>
+              <span class="text-[9px] bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 rounded">Manga</span>
+            </button>
+            <button onclick="switchActiveRole('VIEWER')" class="w-full flex items-center justify-between p-2 rounded-xl text-xs font-bold hover:bg-purple-50 dark:hover:bg-slate-800 text-purple-600 dark:text-purple-400 text-left">
+              <span>📊 VIEWER (Inversor)</span>
+              <span class="text-[9px] bg-purple-100 dark:bg-purple-900/40 px-1.5 py-0.5 rounded">Lectura</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Indicador de Nube / Offline -->
+        <div id="cloudSyncBadge" class="hidden md:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+          <span class="w-2 h-2 mr-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
+          <span id="cloudSyncText">Sincronizado</span>
+        </div>
+      </div>
+
+      <!-- Derecha: Acciones Rápidas (Solar, Noche, Excel, Backup, Refrescar) -->
       <div class="flex items-center space-x-1.5 sm:space-x-2">
+        <!-- Modo Alto Contraste Solar (Campo de Mediodía) -->
+        <button id="solarToggleBtn" onclick="toggleSolarMode()" class="p-2 sm:px-2.5 sm:py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-amber-100 dark:hover:bg-amber-950/40 text-amber-600 dark:text-amber-400 rounded-xl transition active:scale-95 border border-slate-200 dark:border-slate-700 flex items-center space-x-1" title="Alternar Modo Alto Contraste Solar para Pleno Sol">
+          <span class="text-sm">☀️</span>
+          <span class="text-xs font-bold hidden xl:inline">Solar</span>
+        </button>
+
         <!-- Modo Oscuro / Nocturno -->
         <button id="themeToggleBtn" onclick="toggleTheme()" class="p-2 sm:px-2.5 sm:py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition active:scale-95 text-slate-700 dark:text-slate-200 flex items-center space-x-1.5 border border-slate-200 dark:border-slate-700" title="Cambiar a Modo Nocturno / Oscuro">
           <span id="themeToggleIcon" class="text-sm">🌙</span>
@@ -344,6 +433,15 @@
 
     <!-- Main Content Area -->
     <main class="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 overflow-y-auto">
+
+    <!-- Banner de Modo Solo Lectura para Rol VIEWER -->
+    <div id="viewerReadOnlyBanner" class="hidden bg-purple-500/10 border border-purple-500/30 text-purple-900 dark:text-purple-200 px-4 py-2.5 rounded-2xl mb-4 flex items-center justify-between text-xs font-bold shadow-xs">
+      <div class="flex items-center gap-2">
+        <span class="text-base">📊</span>
+        <span>Modo Inversor / Auditor activo (Acceso de Solo Lectura). Las operaciones de modificación están protegidas.</span>
+      </div>
+      <button onclick="switchActiveRole('OWNER')" class="underline hover:text-purple-600 dark:hover:text-purple-300 ml-3 whitespace-nowrap">Cambiar a Dueño</button>
+    </div>
 
     <!-- ==================== PESTAÑA 1: INICIO (DASHBOARD) ==================== -->
     <section id="view-dashboard" class="tab-content space-y-6">
@@ -439,6 +537,60 @@
           <span>Abrir Conteo Rápido</span>
           <i data-lucide="arrow-right" class="w-4 h-4"></i>
         </button>
+      </div>
+
+      <!-- Banners de Decisión IA y Valuación Financiera en Dashboard -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Tarjeta IA Ganadera -->
+        <div class="bg-gradient-to-br from-indigo-950 via-slate-900 to-indigo-950 border border-indigo-900/60 p-5 rounded-2xl shadow-sm text-white flex flex-col justify-between">
+          <div class="flex items-start justify-between">
+            <div class="flex items-center space-x-3">
+              <div class="p-2.5 rounded-xl bg-indigo-600/30 border border-indigo-500/40 text-indigo-300">
+                <i data-lucide="sparkles" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <span class="text-[10px] uppercase font-bold text-indigo-400 tracking-wider">Motor Predictivo</span>
+                <h4 class="text-base font-bold text-white">IA Ganadera & Proyección de Faena</h4>
+              </div>
+            </div>
+            <span id="dashIntelBadge" class="text-[11px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full">Calculando...</span>
+          </div>
+          <p id="dashIntelDesc" class="text-xs text-slate-300 mt-3 font-medium">Monitoreando curva de GDP, días restantes a peso objetivo y alertas de pastoreo rotativo.</p>
+          <div class="mt-4 pt-3 border-t border-indigo-900/60 flex items-center justify-between">
+            <span id="dashIntelReady" class="text-xs font-bold text-indigo-300">0 listos para faena</span>
+            <button onclick="switchTab('inteligencia')" class="text-xs font-bold text-white hover:text-indigo-200 flex items-center space-x-1 transition">
+              <span>Abrir Motor de Decisión</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Tarjeta Finanzas y Valuación -->
+        <div class="bg-gradient-to-br from-emerald-950 via-slate-900 to-emerald-950 border border-emerald-900/60 p-5 rounded-2xl shadow-sm text-white flex flex-col justify-between">
+          <div class="flex items-start justify-between">
+            <div class="flex items-center space-x-3">
+              <div class="p-2.5 rounded-xl bg-emerald-600/30 border border-emerald-500/40 text-emerald-300">
+                <i data-lucide="badge-dollar-sign" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <span class="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">Patrimonio en Pie</span>
+                <h4 class="text-base font-bold text-white">Valuación & Margen Ganadero</h4>
+              </div>
+            </div>
+            <span id="dashEconPriceBadge" class="text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">Cañuelas</span>
+          </div>
+          <div class="mt-3 flex items-baseline space-x-2">
+            <span id="dashEconValuation" class="text-2xl font-black text-emerald-400 tracking-tight">$0</span>
+            <span id="dashEconMargin" class="text-xs text-slate-300 font-semibold">(0% margen est.)</span>
+          </div>
+          <div class="mt-4 pt-3 border-t border-emerald-900/60 flex items-center justify-between">
+            <span id="dashEconCostKg" class="text-xs font-bold text-emerald-300">$0/kg costo prod.</span>
+            <button onclick="switchTab('finanzas')" class="text-xs font-bold text-white hover:text-emerald-200 flex items-center space-x-1 transition">
+              <span>Ver Análisis Financiero</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
       </div>
 
       <!-- Funcionalidad 2: Calendario de Campo y Semáforo de Tareas Semanales -->
@@ -538,6 +690,234 @@
 
     </section>
 
+    <!-- ==================== VISTA: INTELIGENCIA & MOTOR DE DECISIÓN ==================== -->
+    <section id="view-inteligencia" class="tab-content hidden space-y-6">
+      <!-- Encabezado con degradado índigo / azul SaaS -->
+      <div class="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-sm border border-indigo-900/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div>
+          <div class="flex items-center space-x-2 text-indigo-400 text-xs font-black uppercase tracking-wider mb-1">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span>Motor de Decisión & Inteligencia Ganadera</span>
+          </div>
+          <h2 class="text-xl sm:text-2xl font-black text-white tracking-tight">Proyección a Faena, Balance Forrajero y Rotación</h2>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl font-medium">Algoritmo predictivo de salida de tropas, cálculo de materia seca requerida, alertas veterinarias por desvío de peso y optimizador de rotación forrajera.</p>
+        </div>
+        <button onclick="loadIntelligenceData()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm rounded-xl transition flex items-center space-x-2 shadow-sm">
+          <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          <span>Recalcular IA</span>
+        </button>
+      </div>
+
+      <!-- Métricas Clave de IA -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm">
+          <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">🎯 Listos para Venta</span>
+          <div class="my-2">
+            <span id="intelReadyCount" class="text-3xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">0</span>
+            <span class="text-xs font-semibold text-slate-400">cabezas</span>
+          </div>
+          <span class="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-md font-semibold">Peso objetivo cumplido</span>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm">
+          <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">🌱 En Engorde Activo</span>
+          <div class="my-2">
+            <span id="intelFatteningCount" class="text-3xl font-extrabold text-sky-600 dark:text-sky-400 tabular-nums">0</span>
+            <span class="text-xs font-semibold text-slate-400">cabezas</span>
+          </div>
+          <span id="intelAvgDaysFinish" class="text-[11px] text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded-md font-semibold">~0 días prom. a faena</span>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm">
+          <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">🌾 Demanda Forrajera</span>
+          <div class="my-2">
+            <span id="intelForageDemand" class="text-3xl font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">0.0</span>
+            <span class="text-xs font-semibold text-slate-400">ton MS/día</span>
+          </div>
+          <span class="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded-md font-semibold">2.8% peso vivo diario</span>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm">
+          <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">🚨 Desvíos Clínicos</span>
+          <div class="my-2">
+            <span id="intelAnomaliesCount" class="text-3xl font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">0</span>
+            <span class="text-xs font-semibold text-slate-400">alertas</span>
+          </div>
+          <span class="text-[11px] text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded-md font-semibold">Pérdida de peso / estancados</span>
+        </div>
+      </div>
+
+      <!-- Centro de Alertas Clínicas por Pérdida de Peso (si existen) -->
+      <div id="intelAnomaliesContainer" class="hidden space-y-3">
+        <h3 class="text-sm font-black text-rose-600 dark:text-rose-400 uppercase tracking-wider flex items-center space-x-2">
+          <i data-lucide="alert-octagon" class="w-4 h-4"></i>
+          <span>Alertas Sanitarias de Crecimiento & Pérdida de Peso Detectadas por la IA</span>
+        </h3>
+        <div id="intelAnomaliesList" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+      </div>
+
+      <!-- Recomendaciones de Pastoreo Rotativo Inteligente -->
+      <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-black text-slate-900 dark:text-white flex items-center space-x-2">
+              <i data-lucide="compass" class="w-5 h-5 text-indigo-500"></i>
+              <span>Recomendador Inteligente de Pastoreo Rotativo</span>
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Emparejamiento agronómico de potreros sobreutilizados con potreros que alcanzaron su pico de biomasa y descanso.</p>
+          </div>
+        </div>
+        <div id="intelRotationList" class="space-y-3">
+          <!-- Renderizado dinámico -->
+        </div>
+      </div>
+
+      <!-- Tabla de Proyección a Faena por Caravana / Animal -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200/80 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-black text-slate-900 dark:text-white">Proyección Individual de Salida a Faena</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Días restantes y consumo proyectado calculados a partir de la Ganancia Diaria de Peso (GDP) real.</p>
+          </div>
+          <input type="text" id="intelAnimalSearch" oninput="filterIntelAnimals()" placeholder="Buscar caravana o lote..." class="text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full sm:w-64">
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider border-b border-slate-200/80 dark:border-slate-800/80">
+                <th class="py-3 px-4">Caravana</th>
+                <th class="py-3 px-3">Lote / Potrero</th>
+                <th class="py-3 px-3">Peso Actual</th>
+                <th class="py-3 px-3">Objetivo</th>
+                <th class="py-3 px-3">GDP Actual</th>
+                <th class="py-3 px-3">Días a Faena</th>
+                <th class="py-3 px-3">Fecha Estimada</th>
+                <th class="py-3 px-3">Consumo MS/d</th>
+                <th class="py-3 px-4 text-right">Estado IA</th>
+              </tr>
+            </thead>
+            <tbody id="intelAnimalsTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium text-slate-700 dark:text-slate-300">
+              <!-- Renderizado dinámico -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VISTA: FINANZAS & MARGEN BRUTO GANADERO ==================== -->
+    <section id="view-finanzas" class="tab-content hidden space-y-6">
+      <!-- Encabezado con degradado verde esmeralda SaaS -->
+      <div class="bg-gradient-to-r from-emerald-950 via-slate-900 to-emerald-950 text-white p-5 sm:p-6 rounded-2xl shadow-sm border border-emerald-800/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div>
+          <div class="flex items-center space-x-2 text-emerald-400 text-xs font-black uppercase tracking-wider mb-1">
+            <i data-lucide="badge-dollar-sign" class="w-4 h-4"></i>
+            <span>Gestión Económica & Valuación Patrimonial</span>
+          </div>
+          <h2 class="text-xl sm:text-2xl font-black text-white tracking-tight">Valuación en Pie, Costos y Margen Bruto Ganadero</h2>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl font-medium">Cotizaciones de referencia en vivo (Mercado Agroganadero de Cañuelas / Liniers), cálculo de costo por kilo ganado ($/kg) y margen proyectado por lote.</p>
+        </div>
+        <button onclick="loadEconomicsData()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm rounded-xl transition flex items-center space-x-2 shadow-sm">
+          <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          <span>Actualizar Números</span>
+        </button>
+      </div>
+
+      <!-- Tarjetas Principales de Finanzas -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+        <!-- Valuación Rodeo Total -->
+        <div class="col-span-2 sm:col-span-1 bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+          <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Valuación Total Rodeo</span>
+          <div class="my-2">
+            <span id="econTotalValuation" class="text-2xl sm:text-3xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">$0</span>
+          </div>
+          <span id="econTotalWeight" class="text-xs text-slate-600 dark:text-slate-400 font-medium bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-lg w-max">0 kg en pie</span>
+        </div>
+
+        <!-- Precio Promedio Ponderado -->
+        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+          <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Precio Ponderado</span>
+          <div class="my-2">
+            <span id="econAvgPriceKg" class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">$0</span>
+            <span class="text-xs font-semibold text-slate-400">/kg vivo</span>
+          </div>
+          <span class="text-xs text-slate-500">Mercado Cañuelas</span>
+        </div>
+
+        <!-- Valor Promedio por Cabeza -->
+        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+          <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Valor por Cabeza</span>
+          <div class="my-2">
+            <span id="econValuePerHead" class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">$0</span>
+            <span class="text-xs font-semibold text-slate-400">/cab</span>
+          </div>
+          <span class="text-xs text-slate-500">Promedio general</span>
+        </div>
+
+        <!-- Margen Bruto Proyectado -->
+        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+          <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Margen Bruto Proy.</span>
+          <div class="my-2">
+            <span id="econGrossMargin" class="text-2xl sm:text-3xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">$0</span>
+          </div>
+          <span id="econGrossMarginPct" class="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-lg w-max font-bold">0.0% s/ventas</span>
+        </div>
+
+        <!-- Costo del Kilo Ganado -->
+        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+          <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Costo Kilo Producido</span>
+          <div class="my-2">
+            <span id="econCostPerKg" class="text-2xl sm:text-3xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums">$0</span>
+            <span class="text-xs font-semibold text-slate-400">/kg</span>
+          </div>
+          <span class="text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded-lg w-max font-bold">KPI Rey Ganadero</span>
+        </div>
+      </div>
+
+      <!-- Sección de Precios de Mercado Editables y Desglose de Margen por Lote en 2 columnas -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Columna 1: Pizarra de Cotizaciones Cañuelas (Editable en vivo) -->
+        <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-black text-slate-900 dark:text-white flex items-center space-x-2">
+                <i data-lucide="trending-up" class="w-4 h-4 text-emerald-500"></i>
+                <span>Pizarra de Precios ($/kg)</span>
+              </h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Cotizaciones Mercado Agroganadero (Liniers/Cañuelas).</p>
+            </div>
+          </div>
+          <div class="space-y-2.5" id="econMarketPricesList">
+            <!-- Renderizado dinámico con inputs editables -->
+          </div>
+        </div>
+
+        <!-- Columna 2 y 3: Tabla de Rentabilidad y Margen por Lote -->
+        <div class="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm overflow-hidden flex flex-col justify-between">
+          <div class="p-5 border-b border-slate-200/80 dark:border-slate-800/80">
+            <h3 class="text-base font-black text-slate-900 dark:text-white">Análisis de Margen por Lote / Tropa</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Cálculo de valuación, gastos sanitarios aplicados en el campo y margen neto estimado por cabeza.</p>
+          </div>
+          <div class="overflow-x-auto flex-1">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider border-b border-slate-200/80 dark:border-slate-800/80">
+                  <th class="py-3 px-4">Lote</th>
+                  <th class="py-3 px-3">Categoría</th>
+                  <th class="py-3 px-3">Cabezas</th>
+                  <th class="py-3 px-3">Valuación Pie</th>
+                  <th class="py-3 px-3">Gasto Sanitario</th>
+                  <th class="py-3 px-4 text-right">Margen Estimado</th>
+                </tr>
+              </thead>
+              <tbody id="econBatchTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium text-slate-700 dark:text-slate-300">
+                <!-- Renderizado dinámico -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== PESTAÑA: ESQUEMA / CROQUIS (PLANO 2D) ==================== -->
     <section id="view-croquis" class="tab-content hidden space-y-6">
       
@@ -553,12 +933,15 @@
         
         <div class="flex items-center space-x-2 w-full sm:w-auto justify-between sm:justify-end">
           <!-- Selector de Vista: Croquis 2D vs Tarjetas -->
-          <div class="bg-slate-200 p-1 rounded-xl flex items-center space-x-1">
-            <button id="btnPaddockViewMap" onclick="setPaddockViewMode('map')" class="px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-white text-emerald-950 shadow-sm" title="Vista Croquis / Plano 2D del Campo">
+          <div class="bg-slate-200 dark:bg-slate-800 p-1 rounded-xl flex items-center space-x-1">
+            <button id="btnPaddockViewMap" onclick="setPaddockViewMode('map')" class="px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-white dark:bg-slate-700 text-emerald-950 dark:text-emerald-300 shadow-sm" title="Vista Croquis / Plano 2D del Campo">
               <span>🗺️ Croquis 2D</span>
             </button>
-            <button id="btnPaddockViewGrid" onclick="setPaddockViewMode('grid')" class="px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-slate-600 hover:text-slate-950" title="Vista Tarjetas Tradicionales">
+            <button id="btnPaddockViewGrid" onclick="setPaddockViewMode('grid')" class="px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-950" title="Vista Tarjetas Tradicionales">
               <span>📋 Tarjetas</span>
+            </button>
+            <button id="btnHeatmapToggle" onclick="togglePaddockHeatmap()" class="px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-1 text-slate-600 dark:text-slate-300 hover:text-amber-600" title="Alternar Mapa de Calor de Carga EV/ha">
+              <span>🔥 Heatmap</span>
             </button>
           </div>
 
@@ -866,6 +1249,18 @@
           <span id="btnLabelMudar" class="bg-sky-500/20 text-sky-300 border border-sky-500/40 px-3.5 py-1 rounded-xl text-base font-extrabold">Mover 1</span>
         </button>
 
+        <!-- Botón: Pesaje Rápido en Manga con Teclado Numérico Háptico -->
+        <button onclick="openQuickWeighNumpad(null, null, 380)" class="w-full btn-industrial-64 bg-emerald-600 hover:bg-emerald-500 text-white p-4 rounded-2xl shadow-md font-bold text-lg flex items-center justify-between border border-emerald-500/80 transition active:scale-98">
+          <div class="flex items-center space-x-3.5">
+            <span class="text-2xl">⚖️</span>
+            <div class="text-left">
+              <div class="leading-tight font-extrabold text-white">PESAJE TÁCTIL (MANGA)</div>
+              <div class="text-xs font-medium text-emerald-100">Balanza rápida con teclado de campo</div>
+            </div>
+          </div>
+          <span class="bg-white/20 text-white px-3.5 py-1 rounded-xl text-base font-extrabold">Pesar</span>
+        </button>
+
         <!-- Botón: Venta -->
         <button onclick="openSaleModal()" class="w-full big-touch-btn bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-98 text-white p-4 rounded-2xl shadow-sm font-bold text-lg flex items-center justify-between border border-slate-700/80 dark:border-slate-600/80 transition">
           <div class="flex items-center space-x-3.5">
@@ -877,6 +1272,24 @@
           </div>
           <span id="btnLabelVender" class="bg-purple-500/20 text-purple-300 border border-purple-500/40 px-3.5 py-1 rounded-xl text-base font-extrabold">Vender 1</span>
         </button>
+      </div>
+
+      <!-- THUMB ZONE DOCK FIJO PARA MÓVILES (Uso con una sola mano en manga) -->
+      <div id="mangaThumbZoneDock" class="sm:hidden thumb-zone-dock">
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="executeMangaAction('nacimiento')" class="btn-industrial-64 bg-emerald-600 active:bg-emerald-700 text-white flex flex-col items-center justify-center py-2">
+            <span class="text-xl">🌱</span>
+            <span class="text-xs font-black">+1 Sumar</span>
+          </button>
+          <button onclick="openQuickWeighNumpad(null, null, 380)" class="btn-industrial-64 bg-sky-600 active:bg-sky-700 text-white flex flex-col items-center justify-center py-2">
+            <span class="text-xl">⚖️</span>
+            <span class="text-xs font-black">Pesar</span>
+          </button>
+          <button onclick="openMangaDeathModal()" class="btn-industrial-64 bg-rose-600 active:bg-rose-700 text-white flex flex-col items-center justify-center py-2">
+            <span class="text-xl">⚠️</span>
+            <span class="text-xs font-black">-1 Baja</span>
+          </button>
+        </div>
       </div>
     </section>
 
@@ -896,7 +1309,7 @@
             <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-300"></i>
             <span>Descargar Excel</span>
           </button>
-          <button onclick="openNewBatchModal()" class="flex-1 sm:flex-initial bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-xl text-sm sm:text-base font-black flex items-center justify-center space-x-2 shadow">
+          <button onclick="openNewBatchModal()" class="btn-write-action flex-1 sm:flex-initial bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-xl text-sm sm:text-base font-black flex items-center justify-center space-x-2 shadow">
             <i data-lucide="plus-circle" class="w-5 h-5"></i>
             <span>Nuevo Lote</span>
           </button>
@@ -1199,7 +1612,7 @@
             </button>
           </div>
 
-          <button onclick="openNewAnimalModal()" class="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-extrabold text-xs sm:text-sm rounded-xl shadow-md transition flex items-center justify-center space-x-2">
+          <button onclick="openNewAnimalModal()" class="btn-write-action px-4 py-2.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-extrabold text-xs sm:text-sm rounded-xl shadow-md transition flex items-center justify-center space-x-2">
             <i data-lucide="plus-circle" class="w-4 h-4"></i>
             <span>+ Nueva Caravana</span>
           </button>
@@ -1512,19 +1925,19 @@
 
   <!-- ==================== MOBILE BOTTOM NAVIGATION BAR ==================== -->
   <nav id="mobileBottomBar" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 flex items-center justify-around py-1.5 px-2 select-none">
-    <button onclick="switchTab('dashboard')" id="mobile-tab-dashboard" class="mobile-bottom-nav-item flex flex-col items-center py-1 px-3 rounded-lg text-emerald-600 dark:text-emerald-400 font-bold transition">
+    <button onclick="switchTab('dashboard')" id="mobile-tab-dashboard" data-tab="dashboard" class="mobile-bottom-nav-item flex flex-col items-center py-1 px-3 rounded-lg text-emerald-600 dark:text-emerald-400 font-bold transition">
       <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
       <span class="text-[10px] mt-0.5">Inicio</span>
     </button>
-    <button onclick="switchTab('manga')" id="mobile-tab-manga" class="mobile-bottom-nav-item flex flex-col items-center py-1 px-3 rounded-lg text-slate-500 dark:text-slate-400 transition">
+    <button onclick="switchTab('manga')" id="mobile-tab-manga" data-tab="manga" class="mobile-bottom-nav-item flex flex-col items-center py-1 px-3 rounded-lg text-slate-500 dark:text-slate-400 transition">
       <i data-lucide="smartphone" class="w-5 h-5"></i>
       <span class="text-[10px] mt-0.5">Manga</span>
     </button>
-    <button onclick="switchTab('croquis')" id="mobile-tab-croquis" class="mobile-bottom-nav-item flex flex-col items-center py-1 px-3 rounded-lg text-slate-500 dark:text-slate-400 transition">
+    <button onclick="switchTab('croquis')" id="mobile-tab-croquis" data-tab="croquis" class="mobile-bottom-nav-item flex flex-col items-center py-1 px-3 rounded-lg text-slate-500 dark:text-slate-400 transition">
       <i data-lucide="map" class="w-5 h-5"></i>
       <span class="text-[10px] mt-0.5">Croquis</span>
     </button>
-    <button onclick="switchTab('caravanas')" id="mobile-tab-caravanas" class="mobile-bottom-nav-item flex flex-col items-center py-1 px-3 rounded-lg text-slate-500 dark:text-slate-400 transition">
+    <button onclick="switchTab('caravanas')" id="mobile-tab-caravanas" data-tab="caravanas" class="mobile-bottom-nav-item flex flex-col items-center py-1 px-3 rounded-lg text-slate-500 dark:text-slate-400 transition">
       <i data-lucide="tag" class="w-5 h-5"></i>
       <span class="text-[10px] mt-0.5">Caravanas</span>
     </button>
@@ -1623,6 +2036,76 @@
       <div class="flex space-x-3 pt-2">
         <button onclick="closeModal('movePaddockModal')" class="flex-1 py-3.5 bg-slate-100 font-bold rounded-xl text-slate-700 text-base">Cancelar</button>
         <button onclick="confirmMovePaddock()" class="flex-1 py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl text-base shadow">Mudar Ahora</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Teclado Numérico Flotante para Pesaje Rápido en Manga (Háptico & Solar) -->
+  <div id="quickWeighNumpadModal" class="fixed inset-0 bg-black/80 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 hidden backdrop-blur-xs">
+    <div class="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+        <div class="flex items-center space-x-2">
+          <span class="text-2xl">⚖️</span>
+          <div>
+            <h3 class="font-extrabold text-lg text-slate-900 dark:text-white leading-tight">Pesaje en Manga</h3>
+            <p id="numpadAnimalTag" class="text-xs font-bold text-emerald-600 dark:text-emerald-400">Caravana: AR-1001</p>
+          </div>
+        </div>
+        <button onclick="closeQuickWeighNumpad()" class="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Visor Gigante de Peso -->
+      <div class="bg-slate-950 p-4 rounded-2xl text-center border-2 border-emerald-500/30">
+        <span class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Peso en Balanza</span>
+        <div class="flex items-baseline justify-center space-x-1 my-1">
+          <span id="numpadDisplayValue" class="text-5xl sm:text-6xl font-black text-emerald-400 font-mono tracking-tight">0</span>
+          <span class="text-xl font-bold text-slate-400 font-mono">kg</span>
+        </div>
+      </div>
+
+      <!-- Teclado Táctil de Gran Calibre -->
+      <div class="numpad-grid">
+        <button onclick="numpadPress('1')" class="numpad-key">1</button>
+        <button onclick="numpadPress('2')" class="numpad-key">2</button>
+        <button onclick="numpadPress('3')" class="numpad-key">3</button>
+        <button onclick="numpadPress('4')" class="numpad-key">4</button>
+        <button onclick="numpadPress('5')" class="numpad-key">5</button>
+        <button onclick="numpadPress('6')" class="numpad-key">6</button>
+        <button onclick="numpadPress('7')" class="numpad-key">7</button>
+        <button onclick="numpadPress('8')" class="numpad-key">8</button>
+        <button onclick="numpadPress('9')" class="numpad-key">9</button>
+        <button onclick="numpadPress('.5')" class="numpad-key text-base font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">.5</button>
+        <button onclick="numpadPress('0')" class="numpad-key">0</button>
+        <button onclick="numpadBackspace()" class="numpad-key text-rose-600 dark:text-rose-400 font-bold">⌫</button>
+      </div>
+
+      <!-- Botón Gigante de Confirmación (64px) -->
+      <button onclick="confirmNumpadWeigh()" class="w-full btn-industrial-64 bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30">
+        <span>CONFIRMAR PESADA</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Modal: Confirmación Rápida Drag & Drop de Potreros -->
+  <div id="quickTransferModal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden backdrop-blur-xs">
+    <div class="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800">
+      <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center text-2xl mx-auto">
+        🚚
+      </div>
+      <div class="text-center">
+        <h3 class="font-extrabold text-lg text-slate-900 dark:text-white">Mudar Hacienda</h3>
+        <p id="quickTransferDesc" class="text-xs text-slate-500 dark:text-slate-400 mt-1">¿Mover lote a nueva parcela?</p>
+      </div>
+      <div class="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 text-xs space-y-1 font-semibold text-slate-700 dark:text-slate-300">
+        <div class="flex justify-between"><span>Origen:</span><span id="transferOriginName" class="font-bold">-</span></div>
+        <div class="flex justify-between"><span>Destino:</span><span id="transferDestName" class="font-bold text-emerald-600 dark:text-emerald-400">-</span></div>
+        <div class="flex justify-between"><span>Cabezas:</span><span id="transferHeadsCount" class="font-bold">-</span></div>
+      </div>
+      <div class="flex space-x-2 pt-1">
+        <button onclick="closeQuickTransferModal()" class="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs">Cancelar</button>
+        <button onclick="confirmQuickTransfer()" class="flex-1 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold rounded-xl text-xs shadow-md shadow-emerald-600/20">Confirmar Traslado</button>
       </div>
     </div>
   </div>
@@ -2217,7 +2700,7 @@
         </div>
 
         <div class="pt-1 flex justify-end no-print">
-          <button onclick="saveCardAnimalReproStatus()" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm rounded-xl shadow transition active:scale-95 flex items-center space-x-2">
+          <button id="btnSaveAnimalCardRepro" onclick="saveCardAnimalReproStatus()" class="btn-write-action px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm rounded-xl shadow transition active:scale-95 flex items-center space-x-2">
             <span>💾 Guardar Estado Reproductivo y Faena</span>
           </button>
         </div>
@@ -2230,7 +2713,7 @@
             <span>⚖️</span>
             <span>Evolución de Peso (Controles en Manga)</span>
           </h4>
-          <button onclick="openAnimalWeighFromCard()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-lg no-print">
+          <button id="btnAnimalWeighFromCard" onclick="openAnimalWeighFromCard()" class="btn-write-action text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-lg no-print">
             + Registrar Pesaje
           </button>
         </div>
@@ -2729,6 +3212,7 @@
     }
   </script>
 
-  <script src="/static/app.js?v=2.6.0"></script>
+  <!-- Módulos JavaScript ES6 Modernos (Refactorización Modular Limpia) -->
+  <script type="module" src="/static/js/main.js?v=3.0.0"></script>
 </body>
 </html>

@@ -1,0 +1,117 @@
+package com.agrostock.security;
+
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
+import java.util.UUID;
+
+/**
+ * Proveedor y validador de Json Web Tokens (JWT) con JJWT 0.12.x.
+ * Administra la creación de Access Tokens (15 minutos) y Refresh Tokens (30 días).
+ */
+@Component
+public class JwtTokenProvider {
+
+    private final SecretKey secretKey;
+    private final long accessTokenValidityMs;
+    private final long refreshTokenValidityMs;
+
+    public JwtTokenProvider(
+            @Value("${jwt.secret:AgroStockSaaS2026SuperSecureJwtSecretKeyMustBe32BytesLong!}") String secret,
+            @Value("${jwt.access-token-validity-ms:900000}") long accessTokenValidityMs, // 15 minutos por defecto
+            @Value("${jwt.refresh-token-validity-ms:2592000000}") long refreshTokenValidityMs // 30 días por defecto
+    ) {
+        // Garantizar al menos 256 bits para HMAC-SHA256
+        byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (keyBytes.length < 32) {
+            String padded = String.format("%-32s", secret).replace(' ', '0');
+            keyBytes = padded.getBytes(StandardCharsets.UTF_8);
+        }
+        this.secretKey = Keys.hmacShaKeyFor(keyBytes);
+        this.accessTokenValidityMs = accessTokenValidityMs;
+        this.refreshTokenValidityMs = refreshTokenValidityMs;
+    }
+
+    public String generateAccessToken(UserPrincipal principal) {
+        Date now = new Date();
+        Date validity = new Date(now.getTime() + accessTokenValidityMs);
+
+        return Jwts.builder()
+                .subject(principal.getUserId().toString())
+                .claim("tenant_id", principal.getTenantId().toString())
+                .claim("email", principal.getEmail())
+                .claim("role", principal.getRole().name())
+                .claim("establishment", principal.getEstablishmentName())
+                .issuedAt(now)
+                .expiration(validity)
+                .signWith(secretKey, Jwts.SIG.HS256)
+                .compact();
+    }
+
+    public String generateRefreshToken(UserPrincipal principal) {
+        Date now = new Date();
+        Date validity = new Date(now.getTime() + refreshTokenValidityMs);
+
+        return Jwts.builder()
+                .subject(principal.getUserId().toString())
+                .claim("tenant_id", principal.getTenantId().toString())
+                .claim("token_type", "REFRESH")
+                .issuedAt(now)
+                .expiration(validity)
+                .signWith(secretKey, Jwts.SIG.HS256)
+                .compact();
+    }
+
+    public boolean validateToken(String token) {
+        try {
+            Jwts.parser()
+                    .verifyWith(secretKey)
+                    .build()
+                    .parseSignedClaims(token);
+            return true;
+        } catch (JwtException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    public Claims getClaims(String token) {
+        return Jwts.parser()
+                .verifyWith(secretKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+    }
+
+    public UUID getUserId(String token) {
+        return UUID.fromString(getClaims(token).getSubject());
+    }
+
+    public UUID getTenantId(String token) {
+        String tenantStr = getClaims(token).get("tenant_id", String.class);
+        return tenantStr != null ? UUID.fromString(tenantStr) : null;
+    }
+
+    public String getEmail(String token) {
+        return getClaims(token).get("email", String.class);
+    }
+
+    public UserRole getRole(String token) {
+        String roleStr = getClaims(token).get("role", String.class);
+        return roleStr != null ? UserRole.valueOf(roleStr) : UserRole.VIEWER;
+    }
+
+    public String getEstablishmentName(String token) {
+        return getClaims(token).get("establishment", String.class);
+    }
+
+    public long getAccessTokenValidityMs() {
+        return accessTokenValidityMs;
+    }
+}

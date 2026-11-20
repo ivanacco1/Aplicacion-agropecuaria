@@ -1,0 +1,502 @@
+// AgroStock Ganadero - Orquestador Principal ES Module (Entry Point) & Window Bridge
+import { state } from './state.js';
+import { sounds, toggleMangaSound, updateSoundButtonUI } from './utils/sound.js';
+import {
+  escapeHtml,
+  closeModal,
+  openModal,
+  showToast,
+  withButtonLoading,
+  formatNumber,
+  formatCurrency,
+  hapticFeedback,
+  animateCountUp
+} from './utils/helpers.js';
+import { api } from './api.js';
+
+import {
+  switchTab,
+  getCurrentTab,
+  toggleMobileSidebar,
+  closeMobileSidebar,
+  openCommandPalette,
+  closeCommandPalette,
+  filterCommandPalette,
+  renderCommandPaletteResults,
+  executeCommand,
+  initTheme,
+  toggleTheme,
+  toggleSolarMode,
+  initKeyboardShortcuts,
+  openShortcutsModal,
+  initServiceWorker,
+  initOnlineListener,
+  registerTabHandler
+} from './modules/ui.js';
+
+import {
+  toggleRoleDropdown,
+  closeRoleDropdown,
+  toggleTenantDropdown,
+  selectTenant,
+  switchActiveRole,
+  updateRoleBadgeUI,
+  applyRBACPermissions,
+  initRBACUI
+} from './modules/rbac.js';
+
+import {
+  loadWarehouses,
+  loadSupplies,
+  renderSuppliesGrid,
+  openUseSupplyModal,
+  setUseSupplyQty,
+  confirmUseSupply,
+  openAddSupplyStockModal,
+  confirmAddSupplyStock,
+  openSupplyMovementModal,
+  submitSupplyMovement
+} from './modules/supplies.js';
+
+import {
+  loadHealthEvents,
+  setHealthStatusFilter,
+  sortHealthTable,
+  updateSortHeaderIcons,
+  clearHealthFilters,
+  applyHealthFilters,
+  onHealthBatchSelect,
+  onHealthSupplySelect,
+  calculateHealthConsumption,
+  submitHealthEvent
+} from './modules/health.js';
+
+import {
+  initMangaInputListeners,
+  getSelectedQty,
+  setSelectedQty,
+  alterSelectedQty,
+  updateMangaActionLabels,
+  selectBatchForManga,
+  onMangaBatchChange,
+  executeMangaAction,
+  openMangaDeathModal,
+  confirmMangaDeath,
+  openMovePaddockModal,
+  updateMovePaddockPreview,
+  confirmMovePaddock,
+  openSaleModal,
+  confirmSale
+} from './modules/manga.js';
+
+import {
+  loadPaddocks,
+  loadCategories,
+  loadBatches,
+  setPaddockViewMode,
+  renderPaddockCroquis,
+  togglePaddockHeatmap,
+  getPaddockHeatmapClass,
+  handlePaddockDragStart,
+  handlePaddockDragOver,
+  handlePaddockDragLeave,
+  handlePaddockDrop,
+  openQuickPaddockTransferModal,
+  closeQuickTransferModal,
+  confirmQuickTransfer,
+  openMovePaddock,
+  openMovePaddockFor,
+  renderCalendarTasks,
+  filterCalendarTasks,
+  executeCalendarTask,
+  openNewPaddockModal,
+  submitNewPaddock,
+  openNewBatchModal,
+  submitNewBatch,
+  openEditBatchModal,
+  submitEditBatch,
+  openDeleteBatchModal,
+  confirmDeleteBatch
+} from './modules/paddocks.js';
+
+import {
+  loadAnimals,
+  populateAnimalCategoryFilter,
+  setAnimalFilterChip,
+  filterAnimals,
+  renderAnimals,
+  setAnimalViewMode,
+  sortAnimalsTable,
+  toggleAnimalSelection,
+  toggleSelectAllAnimals,
+  updateBulkActionsBar,
+  openBulkDeleteModal,
+  confirmBulkDelete,
+  openAnimalCard,
+  updateCardReproUI,
+  onCardEditReproChange,
+  calcCardGestational,
+  calcCardFromCalving,
+  updateCardCalvingCountdown,
+  setCardTargetWeight,
+  updateCardSlaughterUI,
+  updateCardSlaughterProjection,
+  onCardSimGdpChange,
+  updateCardSlaughterCountdown,
+  saveCardAnimalReproStatus,
+  onNewAnimalReproChange,
+  calcNewAnimalGestational,
+  calcNewAnimalFromCalving,
+  setNewAnimalTargetWeight,
+  calcNewAnimalSlaughterProjection,
+  openAnimalWeighFromCard,
+  openAnimalWeigh,
+  onWeighInputChange,
+  submitAnimalWeighing,
+  openNewAnimalModal,
+  submitNewAnimal,
+  renderAnimalWeightChart
+} from './modules/animals.js';
+
+import {
+  loadDispatches,
+  renderDispatches,
+  initDispatchForm,
+  onDispatchBatchChange,
+  onDispatchDestTypeChange,
+  updateDispatchTotalWeight,
+  setDispatchAllStock,
+  scrollToDispatchForm,
+  submitDispatchForm,
+  viewDispatchReceipt
+} from './modules/dispatches.js';
+
+import {
+  loadDashboardIntelligencePreview,
+  loadDashboardEconomicsPreview,
+  loadIntelligenceData,
+  renderIntelAnimalsTable,
+  filterIntelAnimals,
+  loadEconomicsData,
+  saveMarketPrice,
+  openBatchMoveModalByName
+} from './modules/economics.js';
+
+import {
+  loadSummary,
+  loadHistory,
+  renderDashboardCharts,
+  downloadExcelReport,
+  downloadBackupDb,
+  loadEstanciaSettings,
+  applyEstanciaSettingsUI,
+  openSettingsModal,
+  saveEstanciaSettings
+} from './modules/reports.js';
+
+// ==================== POBLAR SELECTORES DE FORMULARIOS ====================
+
+export function populateFormSelects() {
+  const movePaddock = document.getElementById('moveDestinationPaddock');
+  if (movePaddock && state.paddocks) {
+    movePaddock.innerHTML = state.paddocks.map(p => `<option value="${p.id}">${p.name} (${p.hectares} ha)</option>`).join('');
+  }
+
+  const newCat = document.getElementById('newBatchCategory');
+  if (newCat && state.categories) {
+    newCat.innerHTML = state.categories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  }
+  const newPad = document.getElementById('newBatchPaddock');
+  if (newPad && state.paddocks) {
+    newPad.innerHTML = state.paddocks.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+  }
+
+  const smSupply = document.getElementById('supplyMoveSupplySelect');
+  if (smSupply && state.supplies) {
+    smSupply.innerHTML = state.supplies.map(s => `<option value="${s.id}">${s.name} (${s.unit_of_measure})</option>`).join('');
+  }
+  const smWh = document.getElementById('supplyMoveWarehouseSelect');
+  if (smWh && state.warehouses) {
+    smWh.innerHTML = state.warehouses.map(w => `<option value="${w.id}">${w.name}</option>`).join('');
+  }
+
+  const hBatch = document.getElementById('healthBatchSelect');
+  if (hBatch && state.batches) {
+    hBatch.innerHTML = state.batches.map(b => `<option value="${b.id}" data-heads="${b.head_count}">${b.name} (${b.head_count} cab)</option>`).join('');
+    onHealthBatchSelect();
+  }
+  const hSupply = document.getElementById('healthSupplySelect');
+  if (hSupply && state.supplies) {
+    const pharmaSupplies = state.supplies.filter(s => s.supply_type === 'medicamento' || s.supply_type === 'vacuna');
+    hSupply.innerHTML = pharmaSupplies.map(s => `
+      <option value="${s.id}" data-unit="${s.unit_of_measure}" data-withdrawal="${s.withdrawal_days}">${s.name} (${s.withdrawal_days}d carencia)</option>
+    `).join('');
+    onHealthSupplySelect();
+  }
+  const hWh = document.getElementById('healthWarehouseSelect');
+  if (hWh && state.warehouses) {
+    hWh.innerHTML = state.warehouses.map(w => `<option value="${w.id}">${w.name}</option>`).join('');
+  }
+}
+
+// ==================== RECARGA GENERAL DE DATOS ====================
+
+export async function refreshData() {
+  try {
+    await Promise.all([
+      loadSummary(),
+      loadBatches(),
+      loadPaddocks(),
+      loadCategories(),
+      loadWarehouses(),
+      loadSupplies(),
+      loadHealthEvents(),
+      loadHistory(),
+      loadDashboardIntelligencePreview(),
+      loadDashboardEconomicsPreview()
+    ]);
+    populateFormSelects();
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
+    }
+  } catch (err) {
+    console.error(err);
+    showToast('Error al conectar con la base de datos', 'error');
+  }
+}
+
+// ==================== REGISTRO DE HOOKS DE PESTAÑAS ====================
+
+registerTabHandler('inteligencia', () => loadIntelligenceData());
+registerTabHandler('finanzas', () => loadEconomicsData());
+registerTabHandler('manga', () => {
+  onMangaBatchChange();
+  updateMangaActionLabels();
+  updateSoundButtonUI();
+});
+registerTabHandler('tratamientos', () => applyHealthFilters());
+registerTabHandler('caravanas', () => loadAnimals());
+registerTabHandler('guias', () => {
+  initDispatchForm();
+  loadDispatches();
+});
+registerTabHandler('graficos', () => {
+  if (state.summary) {
+    setTimeout(() => renderDashboardCharts(state.summary), 50);
+  }
+});
+registerTabHandler('croquis', () => {
+  if (state.summary && state.summary.paddocks) {
+    renderPaddockCroquis(state.summary.paddocks);
+  }
+});
+
+// ==================== PATRÓN BRIDGE: EXPOSICIÓN A WINDOW ====================
+// Garantiza 100% de compatibilidad con las 220+ llamadas onclick de static/index.html
+
+Object.assign(window, {
+  // Estado y utilidades
+  state,
+  api,
+  sounds,
+  escapeHtml,
+  closeModal,
+  openModal,
+  showToast,
+  withButtonLoading,
+  formatNumber,
+  formatCurrency,
+  hapticFeedback,
+  animateCountUp,
+  refreshData,
+  populateFormSelects,
+
+  // Sonido
+  toggleMangaSound: () => toggleMangaSound(showToast),
+  updateSoundButtonUI,
+
+  // UI, Temas, Comandos y Atajos
+  switchTab,
+  getCurrentTab,
+  toggleMobileSidebar,
+  closeMobileSidebar,
+  openCommandPalette,
+  closeCommandPalette,
+  filterCommandPalette,
+  renderCommandPaletteResults,
+  executeCommand,
+  initTheme,
+  toggleTheme: () => toggleTheme(theme => { if (state.summary) renderDashboardCharts(state.summary); }),
+  toggleSolarMode,
+  openShortcutsModal,
+
+  // RBAC y Multi-tenant
+  toggleRoleDropdown,
+  closeRoleDropdown,
+  toggleTenantDropdown,
+  selectTenant: (id, name) => selectTenant(id, name, refreshData),
+  switchActiveRole: (role) => {
+    switchActiveRole(role, switchTab);
+    refreshData();
+  },
+  applyRBACPermissions: (role) => applyRBACPermissions(role, switchTab),
+
+  // Insumos y Bodegas
+  loadWarehouses,
+  loadSupplies,
+  renderSuppliesGrid,
+  openUseSupplyModal,
+  setUseSupplyQty,
+  confirmUseSupply: () => confirmUseSupply(refreshData),
+  openAddSupplyStockModal,
+  confirmAddSupplyStock: () => confirmAddSupplyStock(refreshData),
+  openSupplyMovementModal,
+  submitSupplyMovement: () => submitSupplyMovement(refreshData),
+
+  // Sanidad y Tratamientos
+  loadHealthEvents,
+  setHealthStatusFilter,
+  sortHealthTable,
+  updateSortHeaderIcons,
+  clearHealthFilters,
+  applyHealthFilters,
+  onHealthBatchSelect,
+  onHealthSupplySelect,
+  calculateHealthConsumption,
+  submitHealthEvent: (e) => submitHealthEvent(e, refreshData, switchTab),
+
+  // Manga y Conteo
+  initMangaInputListeners,
+  getSelectedQty,
+  setSelectedQty,
+  alterSelectedQty,
+  updateMangaActionLabels,
+  selectBatchForManga: (batchId) => selectBatchForManga(batchId, switchTab),
+  onMangaBatchChange,
+  executeMangaAction: (action_type, cause) => executeMangaAction(action_type, cause, refreshData),
+  openMangaDeathModal,
+  confirmMangaDeath: () => confirmMangaDeath(refreshData),
+  openMovePaddockModal,
+  updateMovePaddockPreview,
+  confirmMovePaddock: () => confirmMovePaddock(refreshData),
+  openSaleModal,
+  confirmSale: () => confirmSale(refreshData),
+
+  // Potreros, Croquis y Lotes
+  loadPaddocks,
+  loadCategories,
+  loadBatches,
+  setPaddockViewMode,
+  renderPaddockCroquis,
+  togglePaddockHeatmap,
+  getPaddockHeatmapClass,
+  handlePaddockDragStart,
+  handlePaddockDragOver,
+  handlePaddockDragLeave,
+  handlePaddockDrop,
+  openQuickPaddockTransferModal,
+  closeQuickTransferModal,
+  confirmQuickTransfer: () => confirmQuickTransfer(refreshData),
+  openMovePaddock,
+  openMovePaddockFor: (paddockId) => openMovePaddockFor(paddockId, switchTab),
+  renderCalendarTasks,
+  filterCalendarTasks,
+  executeCalendarTask: (targetTab, targetId, category) => executeCalendarTask(targetTab, targetId, category, switchTab),
+  openNewPaddockModal,
+  submitNewPaddock: () => submitNewPaddock(refreshData),
+  openNewBatchModal,
+  submitNewBatch: () => submitNewBatch(refreshData),
+  openEditBatchModal,
+  submitEditBatch: () => submitEditBatch(refreshData),
+  openDeleteBatchModal,
+  confirmDeleteBatch: () => confirmDeleteBatch(refreshData),
+
+  // Caravanas, Trazabilidad, Gestación y Faena
+  loadAnimals,
+  populateAnimalCategoryFilter,
+  setAnimalFilterChip,
+  filterAnimals,
+  renderAnimals,
+  setAnimalViewMode,
+  sortAnimalsTable,
+  toggleAnimalSelection,
+  toggleSelectAllAnimals,
+  updateBulkActionsBar,
+  openBulkDeleteModal,
+  confirmBulkDelete: () => confirmBulkDelete(refreshData),
+  openAnimalCard,
+  updateCardReproUI,
+  onCardEditReproChange,
+  calcCardGestational,
+  calcCardFromCalving,
+  updateCardCalvingCountdown,
+  setCardTargetWeight,
+  updateCardSlaughterUI,
+  updateCardSlaughterProjection,
+  onCardSimGdpChange,
+  updateCardSlaughterCountdown,
+  saveCardAnimalReproStatus,
+  onNewAnimalReproChange,
+  calcNewAnimalGestational,
+  calcNewAnimalFromCalving,
+  setNewAnimalTargetWeight,
+  calcNewAnimalSlaughterProjection,
+  openAnimalWeighFromCard,
+  openAnimalWeigh,
+  onWeighInputChange,
+  submitAnimalWeighing: () => submitAnimalWeighing(refreshData),
+  openNewAnimalModal,
+  submitNewAnimal,
+  renderAnimalWeightChart,
+
+  // Guías y Remitos
+  loadDispatches,
+  renderDispatches,
+  initDispatchForm,
+  onDispatchBatchChange,
+  onDispatchDestTypeChange,
+  updateDispatchTotalWeight,
+  setDispatchAllStock,
+  scrollToDispatchForm,
+  submitDispatchForm: () => submitDispatchForm(refreshData),
+  viewDispatchReceipt,
+
+  // Inteligencia y Economía
+  loadDashboardIntelligencePreview,
+  loadDashboardEconomicsPreview,
+  loadIntelligenceData,
+  renderIntelAnimalsTable,
+  filterIntelAnimals,
+  loadEconomicsData,
+  saveMarketPrice,
+  openBatchMoveModalByName,
+
+  // Reportes y Ajustes
+  loadSummary,
+  loadHistory,
+  renderDashboardCharts,
+  downloadExcelReport,
+  downloadBackupDb,
+  loadEstanciaSettings,
+  applyEstanciaSettingsUI,
+  openSettingsModal,
+  saveEstanciaSettings
+});
+
+// ==================== INICIALIZACIÓN DE LA APLICACIÓN ====================
+
+document.addEventListener('DOMContentLoaded', () => {
+  initServiceWorker();
+  initOnlineListener();
+  initTheme();
+  initKeyboardShortcuts();
+  loadEstanciaSettings();
+  initMangaInputListeners();
+  initRBACUI(switchTab);
+  updateSoundButtonUI();
+  refreshData();
+
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+});
