@@ -46,6 +46,20 @@ import {
 } from './modules/rbac.js';
 
 import {
+  initAuth,
+  handleLoginSubmit,
+  quickLogin,
+  logout,
+  openLoginModal,
+  closeLoginModal,
+  openTeamModal,
+  closeTeamModal,
+  handleCreateUserSubmit,
+  toggleUserStatus,
+  deleteUser
+} from './modules/auth.js';
+
+import {
   loadWarehouses,
   loadSupplies,
   renderSuppliesGrid,
@@ -480,7 +494,19 @@ Object.assign(window, {
   loadEstanciaSettings,
   applyEstanciaSettingsUI,
   openSettingsModal,
-  saveEstanciaSettings
+  saveEstanciaSettings,
+
+  // Autenticación Real y Gestión de Usuarios
+  handleLoginSubmit: (e) => handleLoginSubmit(e, refreshData),
+  quickLogin: (role) => quickLogin(role, refreshData),
+  logout,
+  openLoginModal,
+  closeLoginModal,
+  openTeamModal,
+  closeTeamModal,
+  handleCreateUserSubmit,
+  toggleUserStatus,
+  deleteUser
 });
 
 // ==================== INICIALIZACIÓN DE LA APLICACIÓN ====================
@@ -493,6 +519,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadEstanciaSettings();
   initMangaInputListeners();
   initRBACUI(switchTab);
+  initAuth(refreshData);
   updateSoundButtonUI();
   refreshData();
 

@@ -6,7 +6,7 @@
 [![Multi-Tenant](https://img.shields.io/badge/Multi--Tenant-SaaS%20B2B-purple.svg)]()
 [![Database](https://img.shields.io/badge/PostgreSQL-16%20RLS-blue.svg?logo=postgresql)](https://www.postgresql.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-Local%20WAL-lightgrey.svg?logo=sqlite)](https://www.sqlite.org/)
-[![Testing](https://img.shields.io/badge/Tests-77%20Passing-success.svg?logo=junit5)](https://junit.org/)
+[![Testing](https://img.shields.io/badge/Tests-83%20Passing-success.svg?logo=junit5)](https://junit.org/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg?logo=docker)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/License-Proprietary-red.svg)]()
 
@@ -20,11 +20,11 @@
 Para consultar las especificaciones técnicas completas organizadas por área temática:
 
 * 🏢 **[01. Arquitectura SaaS Multi-Tenant & Aislamiento de Datos](docs/01-arquitectura-saas-multitenant.md)**: Modelo B2B, estrategia de Discriminador por Columna (`tenant_id UUID`), políticas de RLS nativas en PostgreSQL y gestión de contexto de hilos (`TenantContext`).
-* 🔐 **[02. Autenticación JWT & Seguridad Empresarial](docs/02-autenticacion-jwt-seguridad.md)**: Tokens duales (Access Token 15 min + Refresh Token HttpOnly 30 días), sesiones stateless, BCrypt y protección contra XSS/CSRF.
-* 👥 **[03. Control de Acceso Basado en Roles (RBAC)](docs/03-control-acceso-rbac.md)**: Matriz estricta de permisos para los 4 roles (`OWNER`, `VET`, `FOREMAN`, `VIEWER`) y segregación de funciones.
+* 🔐 **[02. Autenticación JWT, Rate Limiting & Seguridad](docs/02-autenticacion-jwt-seguridad.md)**: Tokens duales, mitigación anti-fuerza bruta (`LoginRateLimiter`), cabeceras HTTP de defensa en profundidad, CRUD de equipo y aislamiento de sesiones.
+* 👥 **[03. Control de Acceso Basado en Roles (RBAC)](docs/03-control-acceso-rbac.md)**: Matriz estricta de permisos para los 4 roles (`OWNER`, `VET`, `FOREMAN`, `VIEWER`), gestión de usuarios y segregación de funciones.
 * 🐘 **[04. Migración a PostgreSQL & Base de Datos](docs/04-migracion-postgresql-database.md)**: Guía ETL desde SQLite `ganaderia.db` a PostgreSQL, script [migration-postgres.sql](migration-postgres.sql) y auditoría de RLS.
 * ☁️ **[05. Despliegue en Producción Cloud & Operaciones](docs/05-despliegue-produccion-cloud.md)**: Docker Compose para producción con PostgreSQL, ajuste del pool HikariCP, variables de entorno y telemetría Actuator.
-* 🧪 **[06. Suite de Testing Automatizada & Auditoría de Calidad](docs/06-suite-testing-auditoria.md)**: Reporte técnico de 77 pruebas automatizadas en MockMvc, SQLite en memoria y seguridad RBAC/RLS.
+* 🧪 **[06. Suite de Testing Automatizada & Auditoría de Calidad](docs/06-suite-testing-auditoria.md)**: Reporte técnico de 83 pruebas automatizadas en MockMvc, SQLite en memoria, rate limiting y seguridad RBAC/RLS.
 
 ---
 
@@ -451,12 +451,17 @@ La suite cubre exhaustivamente las 3 capas arquitectónicas del sistema:
 9. **`SummaryServiceTest` (1 test)**: Semáforo de pastoreo rotativo, cálculo de EV/ha y alertas de sobrepastoreo crítico.
 10. **`ReportServiceTest` (1 test)**: Planilla oficial con Byte Order Mark (BOM UTF-8) compatible con Microsoft Excel sin distorsión de caracteres.
 
-#### C. Seguridad Criptográfica & Multi-Tenant (5 Tests)
-1. **`SecurityRbacTest` (5 tests)**:
+#### C. Seguridad Criptográfica, Rate Limiting & RBAC (11 Tests)
+1. **`SecurityRbacTest` (8 tests)**:
    * Generación y validación de tokens JWT para los 4 roles RBAC (`OWNER`, `VET`, `FOREMAN`, `VIEWER`).
    * Rechazo de tokens manipulados, truncados o expirados.
    * Aislamiento estricto de inquilinos en memoria mediante `TenantContext` (`ThreadLocal`) resistente a concurrencia en Tomcat.
    * Intercepción y limpieza obligatoria en `TenantFilter`.
+   * Verificación de separación estricta de autoridades del rol `VIEWER`.
+2. **`LoginRateLimiterTest` (3 tests)**:
+   * Mitigación de fuerza bruta: bloqueo tras 5 intentos fallidos consecutivos en 1 minuto.
+   * Tiempo de bloqueo temporal de 15 minutos (HTTP 429).
+   * Reinicio instantáneo del contador tras autenticación exitosa.
 
 Para más detalles, consulte la guía completa en **[06. Suite de Testing Automatizada & Auditoría de Calidad](docs/06-suite-testing-auditoria.md)**.
 

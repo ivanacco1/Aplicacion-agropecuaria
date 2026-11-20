@@ -36,6 +36,9 @@ export async function request(endpoint, options = {}) {
   const response = await fetch(endpoint, config);
 
   if (!response.ok) {
+    if (response.status === 401 && !endpoint.includes('/api/auth/login')) {
+      window.dispatchEvent(new CustomEvent('agrostock:auth_expired'));
+    }
     let errorDetail = `Error HTTP ${response.status}: ${response.statusText}`;
     try {
       const errorJson = await response.json();
@@ -191,6 +194,21 @@ export const authApi = {
   getCurrentUser: () => request('/api/auth/me')
 };
 
+// ==================== GESTIÓN DE USUARIOS Y ROLES (RBAC) ====================
+export const usersApi = {
+  list: () => request('/api/users'),
+  create: (userData) => request('/api/users', {
+    method: 'POST',
+    body: JSON.stringify(userData)
+  }),
+  toggleStatus: (id) => request(`/api/users/${encodeURIComponent(id)}/toggle-status`, {
+    method: 'PATCH'
+  }),
+  delete: (id) => request(`/api/users/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  })
+};
+
 // ==================== REPORTES Y COPIAS DE SEGURIDAD ====================
 export const reportsApi = {
   stockCsvUrl: '/api/reports/stock-csv',
@@ -210,6 +228,7 @@ export const api = {
   intelligence: intelligenceApi,
   economics: economicsApi,
   auth: authApi,
+  users: usersApi,
   reports: reportsApi
 };
 

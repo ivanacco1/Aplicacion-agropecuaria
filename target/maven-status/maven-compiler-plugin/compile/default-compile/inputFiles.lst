@@ -12,6 +12,7 @@ E:\Projecto1\src\main\java\com\agrostock\controller\LivestockController.java
 E:\Projecto1\src\main\java\com\agrostock\controller\ReportController.java
 E:\Projecto1\src\main\java\com\agrostock\controller\SummaryController.java
 E:\Projecto1\src\main\java\com\agrostock\controller\SupplyController.java
+E:\Projecto1\src\main\java\com\agrostock\controller\UserController.java
 E:\Projecto1\src\main\java\com\agrostock\dto\AnimalCreate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\AnimalStatusUpdate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\AnimalWeighing.java
@@ -20,6 +21,7 @@ E:\Projecto1\src\main\java\com\agrostock\dto\BatchCreate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\BatchMovementRequest.java
 E:\Projecto1\src\main\java\com\agrostock\dto\BatchUpdate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\BulkAnimalDeleteRequest.java
+E:\Projecto1\src\main\java\com\agrostock\dto\CreateUserRequest.java
 E:\Projecto1\src\main\java\com\agrostock\dto\DispatchCreate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\HealthEventCreate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\LoginRequest.java
@@ -29,8 +31,10 @@ E:\Projecto1\src\main\java\com\agrostock\dto\QuickCounterUpdate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\RegisterTenantRequest.java
 E:\Projecto1\src\main\java\com\agrostock\dto\SupplyMovementRequest.java
 E:\Projecto1\src\main\java\com\agrostock\dto\UserDto.java
+E:\Projecto1\src\main\java\com\agrostock\dto\UserSummaryDto.java
 E:\Projecto1\src\main\java\com\agrostock\security\JwtAuthenticationFilter.java
 E:\Projecto1\src\main\java\com\agrostock\security\JwtTokenProvider.java
+E:\Projecto1\src\main\java\com\agrostock\security\LoginRateLimiter.java
 E:\Projecto1\src\main\java\com\agrostock\security\SecurityConfig.java
 E:\Projecto1\src\main\java\com\agrostock\security\UserAccount.java
 E:\Projecto1\src\main\java\com\agrostock\security\UserPrincipal.java
@@ -45,6 +49,7 @@ E:\Projecto1\src\main\java\com\agrostock\service\LivestockService.java
 E:\Projecto1\src\main\java\com\agrostock\service\ReportService.java
 E:\Projecto1\src\main\java\com\agrostock\service\SummaryService.java
 E:\Projecto1\src\main\java\com\agrostock\service\SupplyService.java
+E:\Projecto1\src\main\java\com\agrostock\service\UserService.java
 E:\Projecto1\src\main\java\com\agrostock\tenant\Tenant.java
 E:\Projecto1\src\main\java\com\agrostock\tenant\TenantContext.java
 E:\Projecto1\src\main\java\com\agrostock\tenant\TenantDatabaseInterceptor.java

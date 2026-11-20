@@ -183,4 +183,66 @@ http
 ```
 
 1. **Sesión Stateless**: El servidor no retiene `HttpSession` en memoria RAM, lo que permite escalar horizontalmente a múltiples réplicas en Kubernetes o Docker Swarm sin necesidad de Sticky Sessions o Redis Session Store.
-2. **CORS Configurado**: Admite llamadas seguras desde orígenes web autorizados con credenciales (`allowCredentials=true`).
+2. **CORS Configurado**: Restringido a orígenes web autorizados (`localhost`, `127.0.0.1`, `*.trycloudflare.com`) con credenciales controladas.
+
+---
+
+## 5. Mitigación de Fuerza Bruta & Rate Limiting (`LoginRateLimiter`)
+
+Para proteger el endpoint crítico `/api/auth/login` contra ataques de diccionario y fuerza bruta, se implementó [LoginRateLimiter.java](file:///e:/Projecto1/src/main/java/com/agrostock/security/LoginRateLimiter.java):
+
+```mermaid
+flowchart TD
+    Req["Petición POST /api/auth/login"] --> Check{"¿IP o Cuenta Bloqueada?"}
+    Check -- Sí --> Block["HTTP 429 Too Many Requests<br/>(Bloqueo temporal de 15 minutos)"]
+    Check -- No --> Auth{"Validación de Credenciales"}
+    Auth -- Credenciales Correctas --> Reset["Reinicia contador de intentos<br/>Genera Access & Refresh Token"]
+    Auth -- Fallo (Password/Email incorrecto) --> Inc["Incrementa intentos fallidos (+1)"]
+    Inc --> OverLimit{"¿Intentos >= 5 en 1 minuto?"}
+    OverLimit -- Sí --> Lock["Activa Bloqueo por 15 min"]
+    OverLimit -- No --> Fail["HTTP 401 Unauthorized"]
+```
+
+* **Umbral**: Máximo **5 intentos fallidos** por ventana de 60 segundos por IP o email.
+* **Penalización**: Bloqueo estricto de **15 minutos** (HTTP 429 `Too Many Requests`).
+* **Soporte de Proxies & CDN**: Detecta automáticamente `CF-Connecting-IP` (Cloudflare) y `X-Forwarded-For`.
+
+---
+
+## 6. Cabeceras de Seguridad HTTP (Defense in Depth)
+
+En [SecurityConfig.java](file:///e:/Projecto1/src/main/java/com/agrostock/security/SecurityConfig.java) se inyectan cabeceras de respuesta que neutralizan vulnerabilidades web clásicas:
+
+| Cabecera HTTP | Valor | Propósito de Seguridad |
+| :--- | :--- | :--- |
+| **`X-Frame-Options`** | `DENY` | Previene ataques de **Clickjacking** impidiendo que la aplicación sea embebida en iframes externos. |
+| **`X-Content-Type-Options`** | `nosniff` | Obliga al navegador a respetar estrictamente los tipos MIME, previniendo ejecución de scripts encubiertos. |
+| **`X-XSS-Protection`** | Activada por defecto | Filtro nativo del navegador ante inyecciones de secuencias de comandos cruzados. |
+| **CORS** | Orígenes específicos | Restringe acceso entre dominios a `localhost` y `*.trycloudflare.com` con `maxAge: 3600s`. |
+
+---
+
+## 7. Gestión de Usuarios y Equipo del Establecimiento (`/api/users`)
+
+El módulo [UserController.java](file:///e:/Projecto1/src/main/java/com/agrostock/controller/UserController.java) y [UserService.java](file:///e:/Projecto1/src/main/java/com/agrostock/service/UserService.java) proporciona endpoints protegidos con `@PreAuthorize("hasRole('OWNER')")`:
+
+| Método | Endpoint | Descripción | Restricciones de Seguridad |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/users` | Lista colaboradores del establecimiento activo. | Solo rol OWNER. |
+| `POST` | `/api/users` | Da de alta un nuevo colaborador con rol RBAC. | Valida email único y contraseña $\ge 8$ caracteres. |
+| `PATCH` | `/api/users/{id}/toggle-status` | Suspende o reactiva un usuario. | El Dueño no puede desactivar su propia cuenta. |
+| `DELETE` | `/api/users/{id}` | Elimina un colaborador del campo. | El Dueño no puede eliminarse a sí mismo. |
+
+---
+
+## 8. Cuentas de Prueba Pre-Cargadas & Modo Producción
+
+El sistema inicializa automáticamente las siguientes cuentas semilla para pruebas y auditoría (contraseña: `password123`):
+
+* 👑 **Dueño**: `owner@agrostock.com` (Rol `OWNER`)
+* 🩺 **Veterinaria**: `vet@agrostock.com` (Rol `VET`)
+* 🤠 **Capataz**: `capataz@agrostock.com` (Rol `FOREMAN`)
+* 📊 **Inversor**: `inversor@agrostock.com` (Rol `VIEWER`)
+
+> [!IMPORTANT]
+> Al desplegar la aplicación en internet mediante túneles (ej. [iniciar_con_cloudflare.bat](file:///e:/Projecto1/iniciar_con_cloudflare.bat)), el flag `--security.auto-dev-auth=false` se aplica de forma obligatoria, forzando autenticación real obligatoria para cualquier usuario antes de acceder a los datos.

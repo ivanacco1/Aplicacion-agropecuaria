@@ -17,6 +17,7 @@ com\agrostock\service\LivestockService.class
 com\agrostock\dto\LoginRequest.class
 com\agrostock\controller\LivestockController.class
 com\agrostock\service\AnimalService.class
+com\agrostock\controller\UserController.class
 com\agrostock\dto\HealthEventCreate.class
 com\agrostock\security\JwtTokenProvider.class
 com\agrostock\config\DatabaseConfig.class
@@ -25,8 +26,10 @@ com\agrostock\service\DispatchService.class
 com\agrostock\service\SummaryService.class
 com\agrostock\controller\SummaryController.class
 com\agrostock\controller\EconomicsController.class
+com\agrostock\security\LoginRateLimiter.class
 com\agrostock\dto\AuthResponse.class
 com\agrostock\service\SupplyService.class
+com\agrostock\service\UserService.class
 com\agrostock\security\UserPrincipal.class
 com\agrostock\dto\QuickCounterUpdate.class
 com\agrostock\security\SecurityConfig.class
@@ -35,10 +38,12 @@ com\agrostock\AgroStockApplication.class
 com\agrostock\service\HealthService.class
 com\agrostock\dto\MarketPriceUpdate.class
 com\agrostock\dto\RegisterTenantRequest.class
+com\agrostock\dto\CreateUserRequest.class
 com\agrostock\service\IntelligenceService.class
 com\agrostock\dto\BulkAnimalDeleteRequest.class
 com\agrostock\dto\BatchUpdate.class
 com\agrostock\dto\UserDto.class
+com\agrostock\security\LoginRateLimiter$AttemptRecord.class
 com\agrostock\security\UserAccount.class
 com\agrostock\controller\IntelligenceController.class
 com\agrostock\controller\ReportController.class
@@ -49,4 +54,5 @@ com\agrostock\tenant\Tenant.class
 com\agrostock\tenant\TenantFilter.class
 com\agrostock\dto\SupplyMovementRequest.class
 com\agrostock\security\UserRole.class
+com\agrostock\dto\UserSummaryDto.class
 com\agrostock\security\JwtAuthenticationFilter.class

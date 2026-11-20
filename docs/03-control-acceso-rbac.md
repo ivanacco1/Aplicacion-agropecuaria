@@ -69,6 +69,10 @@ Configurada a nivel declarativo en [SecurityConfig.java](file:///e:/Projecto1/sr
 | `GET` | `/api/economics/**` | ✅ | ❌ | ❌ | ❌ |
 | `PUT` | `/api/economics/market-prices/{cat}` | ✅ | ❌ | ❌ | ❌ |
 | `GET` | `/api/tenants/**` | ✅ | ❌ | ❌ | ❌ |
+| `GET` | `/api/users/**` | ✅ | ❌ | ❌ | ❌ |
+| `POST`| `/api/users/**` | ✅ | ❌ | ❌ | ❌ |
+| `PATCH`| `/api/users/**` | ✅ | ❌ | ❌ | ❌ |
+| `DELETE`| `/api/users/**` | ✅ | ❌ | ❌ | ❌ |
 | `GET` | `/api/backup/**` | ✅ | ❌ | ❌ | ❌ |
 | `GET` | `/api/health-events/**` | ✅ | ✅ | ❌ | ❌ |
 | `POST` | `/api/health-events/**` | ✅ | ✅ | ❌ | ❌ |
@@ -99,3 +103,6 @@ Configurada a nivel declarativo en [SecurityConfig.java](file:///e:/Projecto1/sr
 2. **`403 Forbidden`**:
    * Ocurre cuando el usuario está debidamente autenticado pero su rol no posee los privilegios requeridos para esa operación (por ejemplo, si un `FOREMAN` intenta modificar precios de mercado o un `VIEWER` intenta pesar un animal).
    * **Acción sugerida para el cliente**: Mostrar notificación en UI advirtiendo falta de permisos de rol.
+3. **`429 Too Many Requests`**:
+   * Ocurre cuando se superan los 5 intentos fallidos consecutivos en `/api/auth/login`.
+   * **Acción sugerida para el cliente**: Notificar tiempo de espera (15 minutos) antes de permitir nuevos intentos de login.

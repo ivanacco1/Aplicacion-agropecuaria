@@ -7,6 +7,7 @@ com\agrostock\service\AuthServiceTest.class
 com\agrostock\service\IntelligenceServiceTest.class
 com\agrostock\controller\AnimalControllerTest.class
 com\agrostock\controller\EconomicsControllerTest.class
+com\agrostock\security\LoginRateLimiterTest.class
 com\agrostock\controller\LivestockControllerTest.class
 com\agrostock\service\EconomicsServiceTest.class
 com\agrostock\service\SummaryServiceTest.class

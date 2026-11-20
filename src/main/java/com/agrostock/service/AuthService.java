@@ -36,13 +36,23 @@ public class AuthService {
     private final JdbcClient jdbcClient;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
+    private final com.agrostock.security.LoginRateLimiter loginRateLimiter;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AuthService(JdbcClient jdbcClient,
+                       PasswordEncoder passwordEncoder,
+                       JwtTokenProvider jwtTokenProvider,
+                       com.agrostock.security.LoginRateLimiter loginRateLimiter) {
+        this.jdbcClient = jdbcClient;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtTokenProvider = jwtTokenProvider;
+        this.loginRateLimiter = loginRateLimiter != null ? loginRateLimiter : new com.agrostock.security.LoginRateLimiter();
+    }
 
     public AuthService(JdbcClient jdbcClient,
                        PasswordEncoder passwordEncoder,
                        JwtTokenProvider jwtTokenProvider) {
-        this.jdbcClient = jdbcClient;
-        this.passwordEncoder = passwordEncoder;
-        this.jwtTokenProvider = jwtTokenProvider;
+        this(jdbcClient, passwordEncoder, jwtTokenProvider, new com.agrostock.security.LoginRateLimiter());
     }
 
     @PostConstruct
@@ -141,6 +151,42 @@ public class AuthService {
     ) {}
 
     public AuthResponse login(LoginRequest request, HttpServletResponse response) {
+        String clientIp = resolveRequestClientIp();
+        return login(request, clientIp, response);
+    }
+
+    private String resolveRequestClientIp() {
+        try {
+            org.springframework.web.context.request.RequestAttributes attrs =
+                    org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+            if (attrs instanceof org.springframework.web.context.request.ServletRequestAttributes servletAttrs) {
+                HttpServletRequest req = servletAttrs.getRequest();
+                String ip = req.getHeader("CF-Connecting-IP");
+                if (ip == null || ip.isBlank()) {
+                    ip = req.getHeader("X-Forwarded-For");
+                    if (ip != null && !ip.isBlank() && ip.contains(",")) {
+                        ip = ip.split(",")[0].trim();
+                    }
+                }
+                if (ip == null || ip.isBlank()) {
+                    ip = req.getRemoteAddr();
+                }
+                return ip;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    public AuthResponse login(LoginRequest request, String clientIp, HttpServletResponse response) {
+        String rateLimitKey = (clientIp != null && !clientIp.isBlank()) ? clientIp : request.email().trim();
+
+        if (loginRateLimiter.isBlocked(rateLimitKey)) {
+            long remaining = loginRateLimiter.getRemainingLockoutSeconds(rateLimitKey);
+            long minutes = Math.max(1, remaining / 60);
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                "Demasiados intentos fallidos. Acceso bloqueado temporalmente por " + minutes + " minuto(s) por seguridad.");
+        }
+
         var userOptional = jdbcClient.sql("""
                 SELECT u.id, u.tenant_id, u.email, u.password_hash, u.full_name, u.role, u.active, t.name AS establishment_name
                 FROM users u
@@ -161,6 +207,7 @@ public class AuthService {
             .optional();
 
         if (userOptional.isEmpty()) {
+            loginRateLimiter.recordFailedAttempt(rateLimitKey);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales de acceso inválidas");
         }
 
@@ -171,8 +218,12 @@ public class AuthService {
         }
 
         if (!passwordEncoder.matches(request.password(), user.passwordHash())) {
+            loginRateLimiter.recordFailedAttempt(rateLimitKey);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales de acceso inválidas");
         }
+
+        // Login exitoso: reiniciar contador de intentos fallidos
+        loginRateLimiter.recordSuccess(rateLimitKey);
 
         UUID userId = UUID.fromString(user.id());
         UUID tenantId = UUID.fromString(user.tenantId());

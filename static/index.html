@@ -428,6 +428,43 @@
         <button onclick="refreshData()" class="p-2 sm:px-2.5 sm:py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 rounded-xl transition flex items-center space-x-1 border border-slate-200 dark:border-slate-700 shadow-xs" title="Actualizar datos">
           <i data-lucide="rotate-cw" class="w-4 h-4 text-slate-500 dark:text-slate-400"></i>
         </button>
+
+        <!-- Divisor vertical -->
+        <div class="h-6 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block"></div>
+
+        <!-- Usuario Autenticado / Sesión -->
+        <div class="relative">
+          <button id="userSessionBtn" onclick="document.getElementById('userSessionMenu').classList.toggle('hidden')" class="p-1 sm:px-2.5 sm:py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition active:scale-95 flex items-center space-x-1.5 border border-slate-200 dark:border-slate-700" title="Perfil y Sesión">
+            <div class="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-black text-xs shadow-xs">
+              <span id="navUserAvatar">👤</span>
+            </div>
+            <div class="hidden lg:flex flex-col text-left">
+              <span id="navUserFullName" class="text-xs font-bold leading-tight text-slate-800 dark:text-slate-100 max-w-[120px] truncate">Conectando...</span>
+              <span id="navUserRoleBadge" class="text-[9px] font-black uppercase px-1 py-0 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 w-fit">INICIAR SESIÓN</span>
+            </div>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+          </button>
+
+          <!-- Menú desplegable de usuario -->
+          <div id="userSessionMenu" class="hidden absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl z-50 p-2 space-y-1">
+            <div class="px-3 py-2 border-b border-slate-100 dark:border-slate-800">
+              <p id="navUserEmail" class="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">sin-sesion@agrostock.com</p>
+              <p class="text-[10px] text-slate-400">Sesión Segura JWT (Cifrado SHA-256)</p>
+            </div>
+            <button id="navManageTeamBtn" onclick="openTeamModal(); document.getElementById('userSessionMenu').classList.add('hidden');" class="hidden w-full flex items-center gap-2 p-2 rounded-xl text-xs font-bold hover:bg-blue-50 dark:hover:bg-slate-800 text-blue-600 dark:text-blue-400 text-left">
+              <i data-lucide="users" class="w-4 h-4"></i>
+              <span>Gestionar Equipo / Usuarios</span>
+            </button>
+            <button onclick="openLoginModal(); document.getElementById('userSessionMenu').classList.add('hidden');" class="w-full flex items-center gap-2 p-2 rounded-xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-left">
+              <i data-lucide="log-in" class="w-4 h-4"></i>
+              <span>Cambiar de Cuenta / Login</span>
+            </button>
+            <button onclick="logout(); document.getElementById('userSessionMenu').classList.add('hidden');" class="w-full flex items-center gap-2 p-2 rounded-xl text-xs font-bold hover:bg-rose-50 dark:hover:bg-slate-800 text-rose-600 dark:text-rose-400 text-left">
+              <i data-lucide="log-out" class="w-4 h-4"></i>
+              <span>Cerrar Sesión</span>
+            </button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -3166,6 +3203,153 @@
       <div class="flex space-x-3 pt-2">
         <button onclick="closeModal('settingsModal')" class="flex-1 py-3.5 bg-slate-100 font-bold rounded-xl text-slate-700">Cancelar</button>
         <button onclick="saveEstanciaSettings()" class="flex-1 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow">Guardar Datos</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL DE AUTENTICACIÓN / LOGIN ==================== -->
+  <div id="authLoginModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl space-y-6 relative">
+      <!-- Encabezado con Logotipo AgroStock -->
+      <div class="text-center space-y-2">
+        <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white shadow-lg shadow-emerald-500/20 text-2xl font-black mb-1">
+          🐂
+        </div>
+        <h3 class="text-xl font-black text-slate-900 dark:text-slate-100">AgroStock Ganadero</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Ingreso Seguro con Autenticación JWT y Roles RBAC</p>
+      </div>
+
+      <!-- Alerta de Error / Bloqueo por Fuerza Bruta -->
+      <div id="loginErrorBox" class="hidden p-3.5 bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 rounded-2xl text-xs font-bold leading-relaxed">
+      </div>
+
+      <!-- Formulario de Login -->
+      <form onsubmit="handleLoginSubmit(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Correo Electrónico:</label>
+          <div class="relative">
+            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">✉️</span>
+            <input type="email" id="loginEmailInput" required placeholder="tu-usuario@agrostock.com" autocomplete="username" class="w-full pl-9 pr-3 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500 outline-none transition">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Contraseña:</label>
+          <div class="relative">
+            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">🔒</span>
+            <input type="password" id="loginPasswordInput" required placeholder="••••••••" autocomplete="current-password" class="w-full pl-9 pr-3 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500 outline-none transition">
+          </div>
+        </div>
+
+        <button type="submit" id="loginSubmitBtn" class="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-black text-sm rounded-xl shadow-lg shadow-emerald-600/20 transition flex items-center justify-center">
+          Iniciar Sesión
+        </button>
+      </form>
+
+      <!-- Botones de Acceso Rápido para Pruebas / Demo -->
+      <div class="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+        <div class="text-[11px] font-black uppercase text-slate-400 tracking-wider text-center">Acceso Rápido de Prueba (1 Clic)</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="quickLogin('OWNER')" class="p-2.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800/60 rounded-xl text-left transition active:scale-95">
+            <div class="font-extrabold text-xs text-blue-700 dark:text-blue-300">👑 Dueño</div>
+            <div class="text-[10px] text-blue-500/80">Acceso Total</div>
+          </button>
+          <button type="button" onclick="quickLogin('VET')" class="p-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/60 rounded-xl text-left transition active:scale-95">
+            <div class="font-extrabold text-xs text-emerald-700 dark:text-emerald-300">🩺 Veterinaria</div>
+            <div class="text-[10px] text-emerald-500/80">Sanidad e Insumos</div>
+          </button>
+          <button type="button" onclick="quickLogin('FOREMAN')" class="p-2.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800/60 rounded-xl text-left transition active:scale-95">
+            <div class="font-extrabold text-xs text-amber-700 dark:text-amber-300">🤠 Capataz</div>
+            <div class="text-[10px] text-amber-500/80">Manga y Pesajes</div>
+          </button>
+          <button type="button" onclick="quickLogin('VIEWER')" class="p-2.5 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800/60 rounded-xl text-left transition active:scale-95">
+            <div class="font-extrabold text-xs text-purple-700 dark:text-purple-300">📊 Inversor</div>
+            <div class="text-[10px] text-purple-500/80">Solo Lectura</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Nota de Seguridad -->
+      <div class="text-center">
+        <p class="text-[10px] text-slate-400">🛡️ Protegido contra ataques de fuerza bruta (Rate Limiting de 5 intentos por minuto).</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL DE GESTIÓN DE EQUIPO Y ROLES ==================== -->
+  <div id="teamManagementModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-3xl w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div>
+          <h3 class="text-xl font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <span>👥</span> Equipo y Cuentas del Establecimiento
+          </h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Administra los usuarios con acceso a tu campo y asigna sus roles operativos.</p>
+        </div>
+        <button onclick="closeTeamModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">✕</button>
+      </div>
+
+      <!-- Formulario para Añadir Colaborador -->
+      <div class="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-4 sm:p-5 space-y-4">
+        <h4 class="text-xs font-black uppercase text-slate-500 dark:text-slate-400 tracking-wider">Dar de Alta Nuevo Colaborador</h4>
+        
+        <div id="newUserErrorBox" class="hidden p-3 bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 rounded-xl text-xs font-bold"></div>
+
+        <form onsubmit="handleCreateUserSubmit(event)" class="space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Nombre Completo: *</label>
+              <input type="text" id="newUserNameInput" required placeholder="Ej: Dr. Martín Gómez" class="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100">
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Correo Electrónico: *</label>
+              <input type="email" id="newUserEmailInput" required placeholder="mgomez@agrostock.com" class="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Contraseña Inicial (mínimo 8 caracteres): *</label>
+              <input type="password" id="newUserPasswordInput" required minlength="8" placeholder="••••••••" class="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100">
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Rol Operativo (RBAC): *</label>
+              <select id="newUserRoleSelect" required class="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100">
+                <option value="VET">🩺 VET - Veterinario (Sanidad, Insumos, Guías)</option>
+                <option value="FOREMAN">🤠 FOREMAN - Capataz (Manga, Pesajes, Bajas, Lotes)</option>
+                <option value="VIEWER">📊 VIEWER - Observador / Inversor (Solo Lectura)</option>
+                <option value="OWNER">👑 OWNER - Dueño / Administrador Total</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex justify-end pt-1">
+            <button type="submit" id="newUserSubmitBtn" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow transition">
+              + Crear Colaborador
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Tabla de Usuarios Actuales -->
+      <div class="space-y-2">
+        <h4 class="text-xs font-black uppercase text-slate-500 dark:text-slate-400 tracking-wider">Colaboradores con Acceso Activo</h4>
+        <div class="overflow-x-auto rounded-2xl border border-slate-100 dark:border-slate-800">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 dark:bg-slate-800/60 text-slate-500 font-bold uppercase text-[10px]">
+              <tr>
+                <th class="py-3 px-3">Colaborador</th>
+                <th class="py-3 px-3">Rol</th>
+                <th class="py-3 px-3">Estado</th>
+                <th class="py-3 px-3">Alta</th>
+                <th class="py-3 px-3 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="teamTableBody" class="divide-y divide-slate-100 dark:divide-slate-800">
+              <!-- Se puebla dinámicamente -->
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>

@@ -9,6 +9,7 @@ E:\Projecto1\src\test\java\com\agrostock\controller\LivestockControllerTest.java
 E:\Projecto1\src\test\java\com\agrostock\controller\ReportControllerTest.java
 E:\Projecto1\src\test\java\com\agrostock\controller\SummaryControllerTest.java
 E:\Projecto1\src\test\java\com\agrostock\controller\SupplyControllerTest.java
+E:\Projecto1\src\test\java\com\agrostock\security\LoginRateLimiterTest.java
 E:\Projecto1\src\test\java\com\agrostock\security\SecurityRbacTest.java
 E:\Projecto1\src\test\java\com\agrostock\service\AnimalServiceTest.java
 E:\Projecto1\src\test\java\com\agrostock\service\AuthServiceTest.java

@@ -4,21 +4,21 @@
 
 **AgroStock Ganadero** implementa una estrategia de aseguramiento de calidad (QA) y pruebas automatizadas diseñada para garantizar la integridad operativa, la seguridad multi-tenant y la exactitud agronómica.
 
-La suite se compone de **77 pruebas automatizadas (100% exitosas)** ejecutables en menos de **9 segundos**, sin dependencias de servicios externos ni bases de datos activas en el sistema anfitrión:
+La suite se compone de **83 pruebas automatizadas (100% exitosas)** ejecutables en menos de **10 segundos**, sin dependencias de servicios externos ni bases de datos activas en el sistema anfitrión:
 
-* **Controladores REST (`MockMvc`)**: Validación de contratos HTTP (200, 201, 400, 401, 404), esquemas JSON, serialización de DTOs y encabezados HTTP (descargas de archivos binarios y reportes CSV con BOM UTF-8).
+* **Controladores REST (`MockMvc`)**: Validación de contratos HTTP (200, 201, 400, 401, 404, 429), esquemas JSON, serialización de DTOs y encabezados HTTP (descargas de archivos binarios y reportes CSV con BOM UTF-8).
 * **Capa de Servicios de Negocio (`SQLite In-Memory`)**: Pruebas de integración directa contra bases de datos SQLite en memoria (`jdbc:sqlite::memory:`), asegurando aislamiento total entre ejecuciones y verificación matemática de modelos ganaderos.
-* **Seguridad Criptográfica & Multi-Tenant**: Validación de tokens JWT (JJWT 0.12.6), aislamiento estricto de hilos (`TenantContext` vía `ThreadLocal`) y filtros interceptores (`TenantFilter`).
+* **Seguridad Criptográfica, Rate Limiting & Multi-Tenant**: Validación de tokens JWT (JJWT 0.12.6), mitigación de fuerza bruta con ventanas de bloqueo (`LoginRateLimiter`), aislamiento estricto de hilos (`TenantContext` vía `ThreadLocal`) y filtros interceptores (`TenantFilter`).
 
 ```mermaid
 graph TD
-    subgraph Suite ["Suite de Testing Automatizada (77 Tests)"]
+    subgraph Suite ["Suite de Testing Automatizada (83 Tests)"]
         Controllers["Controladores REST (MockMvc) - 41 Tests"]
         Services["Servicios de Negocio (SQLite In-Memory) - 31 Tests"]
-        Security["Seguridad & Multi-Tenancy - 5 Tests"]
+        Security["Seguridad, Rate Limiting & RBAC - 11 Tests"]
     end
 
-    Controllers --> Fast["Ejecución Rápida en Memoria (~8.2s)"]
+    Controllers --> Fast["Ejecución Rápida en Memoria (~9s)"]
     Services --> Fast
     Security --> Fast
     Fast --> CI["Pipeline CI/CD (GitHub Actions)"]
@@ -63,11 +63,12 @@ graph TD
 
 ---
 
-### 3. Seguridad RBAC & Aislamiento Multi-Tenant (`src/test/java/com/agrostock/security/`)
+### 3. Seguridad RBAC, Rate Limiting & Aislamiento Multi-Tenant (`src/test/java/com/agrostock/security/`)
 
 | Clase de Test | Tests | Aspectos de Seguridad Auditados |
 | :--- | :---: | :--- |
-| **`SecurityRbacTest`** | 5 | * **Tokens JWT**: Generación y extracción de claims (`tenant_id`, `role`, `establishment`, `email`) para los 4 roles RBAC (`OWNER`, `VET`, `FOREMAN`, `VIEWER`).<br>* **Rechazo Criptográfico**: Denegación de tokens manipulados o corruptos.<br>* **Aislamiento ThreadLocal**: Pruebas multihilo que verifican que hilos concurrentes de Tomcat no compartan ni contaminen el `TenantContext`.<br>* **Filtro TenantFilter**: Asociación del inquilino autenticado y limpieza garantizada en bloque `finally`.<br>* **Fallback de Desarrollo**: Soporte seguro de cabecera `X-Tenant-ID`. |
+| **`SecurityRbacTest`** | 8 | * **Tokens JWT**: Generación y extracción de claims (`tenant_id`, `role`, `establishment`, `email`) para los 4 roles RBAC (`OWNER`, `VET`, `FOREMAN`, `VIEWER`).<br>* **Rechazo Criptográfico**: Denegación de tokens manipulados, vacíos o corruptos.<br>* **Aislamiento ThreadLocal**: Pruebas multihilo que verifican que hilos concurrentes de Tomcat no compartan ni contaminen el `TenantContext`.<br>* **Filtro TenantFilter**: Asociación del inquilino autenticado y limpieza garantizada en bloque `finally`.<br>* **Carga de Roles JWT**: Asignación correcta de autoridad `ROLE_VIEWER` en Spring Security.<br>* **Separación de Autoridades**: Comprobación estricta de que el rol `VIEWER` no posee autoridades de `OWNER`, `VET` ni `FOREMAN`. |
+| **`LoginRateLimiterTest`** | 3 | * **Permisión bajo Umbral**: Admite intentos válidos mientras no se alcancen 5 fallos consecutivos.<br>* **Bloqueo tras 5 Fallos**: Activa bloqueo temporal automático con tiempo restante positivo.<br>* **Reinicio por Éxito**: Un inicio de sesión exitoso reinicia inmediatamente los contadores acumulados. |
 
 ---
 

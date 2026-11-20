@@ -7,8 +7,8 @@ echo.
 
 set JAVA_HOME=C:\Program Files\Java\jdk-25
 
-echo [1/2] Iniciando servidor Java en el puerto 8000...
-start /B "AgroStock-Java" "%JAVA_HOME%\bin\java.exe" -jar "target\agrostock-backend-1.0.0.jar" --server.port=8000
+echo [1/2] Iniciando servidor Java en el puerto 8000 (Modo Seguro Produccion: Auto-Auth DESACTIVADO)...
+start /B "AgroStock-Java" "%JAVA_HOME%\bin\java.exe" -jar "target\agrostock-backend-1.0.0.jar" --server.port=8000 --security.auto-dev-auth=false
 
 timeout /t 3 /nobreak >nul
 
