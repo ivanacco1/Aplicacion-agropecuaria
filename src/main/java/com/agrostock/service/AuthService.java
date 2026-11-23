@@ -20,7 +20,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
 
@@ -244,6 +249,7 @@ public class AuthService {
         String accessToken = jwtTokenProvider.generateAccessToken(principal);
         String refreshToken = jwtTokenProvider.generateRefreshToken(principal);
 
+        persistRefreshToken(userId, refreshToken);
         // Adjuntar Refresh Token como Cookie HttpOnly y Segura
         addRefreshTokenCookie(response, refreshToken);
 
@@ -260,8 +266,21 @@ public class AuthService {
 
     public AuthResponse refreshToken(HttpServletRequest request, HttpServletResponse response) {
         String refreshToken = extractCookie(request, REFRESH_TOKEN_COOKIE_NAME);
-        if (refreshToken == null || !jwtTokenProvider.validateToken(refreshToken)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh Token ausente o expirado");
+        if (refreshToken == null
+                || !jwtTokenProvider.validateToken(refreshToken)
+                || !jwtTokenProvider.isRefreshToken(refreshToken)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh Token ausente, inválido o expirado");
+        }
+
+        String tokenHash = hashToken(refreshToken);
+        Integer activeTokenCount = jdbcClient.sql(
+                "SELECT COUNT(*) FROM refresh_tokens WHERE token_hash = ? AND revoked = 0")
+            .params(tokenHash)
+            .query(Integer.class)
+            .single();
+
+        if (activeTokenCount == null || activeTokenCount == 0) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh Token revocado o no reconocido");
         }
 
         UUID userId = jwtTokenProvider.getUserId(refreshToken);
@@ -307,6 +326,11 @@ public class AuthService {
         String newAccessToken = jwtTokenProvider.generateAccessToken(principal);
         String newRefreshToken = jwtTokenProvider.generateRefreshToken(principal);
 
+        jdbcClient.sql("UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?")
+            .params(tokenHash)
+            .update();
+        persistRefreshToken(userId, newRefreshToken);
+
         addRefreshTokenCookie(response, newRefreshToken);
 
         return new AuthResponse(
@@ -321,6 +345,18 @@ public class AuthService {
     }
 
     public void logout(HttpServletResponse response) {
+        logout(null, response);
+    }
+
+    public void logout(HttpServletRequest request, HttpServletResponse response) {
+        if (request != null) {
+            String refreshToken = extractCookie(request, REFRESH_TOKEN_COOKIE_NAME);
+            if (refreshToken != null) {
+                jdbcClient.sql("UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?")
+                    .params(hashToken(refreshToken))
+                    .update();
+            }
+        }
         ResponseCookie cookie = ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, "")
             .httpOnly(true)
             .secure(false) // cambiar a true en HTTPS de producción
@@ -373,6 +409,7 @@ public class AuthService {
         String accessToken = jwtTokenProvider.generateAccessToken(principal);
         String refreshToken = jwtTokenProvider.generateRefreshToken(principal);
 
+        persistRefreshToken(newUserId, refreshToken);
         addRefreshTokenCookie(response, refreshToken);
 
         return new AuthResponse(
@@ -406,6 +443,26 @@ public class AuthService {
             .optional();
 
         return userOptional.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no hallado"));
+    }
+
+    private void persistRefreshToken(UUID userId, String refreshToken) {
+        String expiresAt = Instant.now()
+            .plusMillis(jwtTokenProvider.getRefreshTokenValidityMs())
+            .toString();
+        jdbcClient.sql("""
+            INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, revoked)
+            VALUES (?, ?, ?, ?, 0)
+        """).params(UUID.randomUUID().toString(), userId.toString(), hashToken(refreshToken), expiresAt).update();
+    }
+
+    private String hashToken(String token) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(token.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 no disponible", e);
+        }
     }
 
     private void addRefreshTokenCookie(HttpServletResponse response, String token) {

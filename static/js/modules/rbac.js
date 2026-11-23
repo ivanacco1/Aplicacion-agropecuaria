@@ -5,10 +5,10 @@ export const ROLE_TABS = {
   OWNER: [
     'dashboard', 'inteligencia', 'finanzas', 'graficos',
     'manga', 'croquis', 'hacienda', 'caravanas',
-    'sanidad', 'tratamientos', 'farmacia', 'guias', 'historial'
+    'sanidad', 'plan_sanitario', 'tratamientos', 'farmacia', 'guias', 'historial'
   ],
   VET: [
-    'dashboard', 'sanidad', 'tratamientos', 'farmacia', 'hacienda', 'historial'
+    'dashboard', 'sanidad', 'plan_sanitario', 'tratamientos', 'farmacia', 'hacienda', 'guias', 'historial'
   ],
   FOREMAN: [
     'dashboard', 'manga', 'croquis', 'hacienda', 'caravanas', 'guias', 'historial'

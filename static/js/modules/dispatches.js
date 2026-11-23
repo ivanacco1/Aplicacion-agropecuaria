@@ -4,6 +4,141 @@ import { dispatchesApi } from '../api.js';
 import { showToast } from '../utils/helpers.js';
 import { sounds } from '../utils/sound.js';
 
+let selectedDispatchAnimalIds = new Set();
+
+function getActiveBatchAnimals(batchId) {
+  return (state.animals || []).filter(a => a.batch_id === batchId && (!a.status || a.status === 'activo'));
+}
+
+function renderDispatchAnimalsSelector(batchId) {
+  const box = document.getElementById('dispatchAnimalsSelectorBox');
+  const listEl = document.getElementById('dispatchAnimalsList');
+  const countEl = document.getElementById('dispatchSelectedTagsCount');
+  if (!box || !listEl) return;
+
+  const animals = getActiveBatchAnimals(batchId);
+  if (animals.length === 0) {
+    box.classList.add('hidden');
+    selectedDispatchAnimalIds.clear();
+    return;
+  }
+
+  box.classList.remove('hidden');
+  if (countEl) countEl.textContent = `${selectedDispatchAnimalIds.size} seleccionadas`;
+
+  listEl.innerHTML = animals.map(a => {
+    const checked = selectedDispatchAnimalIds.has(a.id);
+    const inWithdrawal = Boolean(a.is_under_withdrawal);
+    return `
+      <label class="flex items-center justify-between gap-2 p-2 rounded-lg border cursor-pointer text-xs transition ${
+        inWithdrawal
+          ? 'bg-rose-50 border-rose-300 text-rose-900'
+          : (checked ? 'bg-blue-50 border-blue-400 text-blue-950' : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-100')
+      }">
+        <span class="flex items-center gap-2 min-w-0">
+          <input type="checkbox" ${checked ? 'checked' : ''} onchange="window.toggleDispatchAnimal('${a.id}')" class="w-4 h-4 rounded text-blue-600">
+          <span class="font-mono font-black truncate">${a.tag_number}</span>
+        </span>
+        <span class="flex items-center gap-1 shrink-0">
+          <span class="font-bold text-slate-500">${a.weight_kg || 0}kg</span>
+          ${inWithdrawal ? `<span class="text-[10px] font-black px-1.5 py-0.5 rounded bg-rose-600 text-white" title="Carencia hasta ${a.withdrawal_end_date || ''}">⚠️ ${a.withdrawal_days_left}d</span>` : ''}
+        </span>
+      </label>
+    `;
+  }).join('');
+}
+
+async function refreshDispatchWithdrawalStatus(batchId) {
+  const noticeEl = document.getElementById('dispatchWithdrawalNotice');
+  if (!batchId || !noticeEl) return;
+
+  const selectedIds = Array.from(selectedDispatchAnimalIds);
+  try {
+    const check = await dispatchesApi.checkWithdrawal(batchId, selectedIds);
+    const submitBtn = document.querySelector('#dispatchFormContainer button[onclick*="submitDispatchForm"]');
+    if (check && check.has_active_withdrawal) {
+      noticeEl.className = "p-4 rounded-xl border-2 bg-rose-50 border-rose-500 text-rose-950 flex items-start space-x-3";
+      noticeEl.innerHTML = `
+        <span class="text-3xl text-rose-600">🚨</span>
+        <div>
+          <span class="font-black text-sm uppercase block text-rose-900 tracking-wider">¡DESPACHO BLOQUEADO! Hacienda bajo período de carencia SENASA</span>
+          <p class="text-xs text-rose-800 font-semibold mt-1">
+            ${check.warning_message}
+          </p>
+          <span class="inline-block mt-2 text-[11px] font-black bg-rose-600 text-white px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+            Bloqueo Estricto (HTTP 422) — No Apto para Faena
+          </span>
+        </div>
+      `;
+      noticeEl.classList.remove('hidden');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+      }
+    } else {
+      noticeEl.className = "p-3 rounded-xl border-2 bg-emerald-50 border-emerald-400 text-emerald-950 flex items-center space-x-2";
+      noticeEl.innerHTML = `
+        <span class="text-xl">✅</span>
+        <span class="text-xs font-bold text-emerald-900">${selectedIds.length > 0 ? `${selectedIds.length} caravana(s) seleccionadas aptas para traslado y faena.` : 'Hacienda apta para traslado y faena. Sin carencias farmacológicas vigentes.'}</span>
+      `;
+      noticeEl.classList.remove('hidden');
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+      }
+    }
+  } catch (e) {
+    noticeEl.classList.add('hidden');
+  }
+}
+
+function syncHeadCountFromSelectedAnimals(batchId) {
+  const countEl = document.getElementById('dispatchSelectedTagsCount');
+  if (countEl) countEl.textContent = `${selectedDispatchAnimalIds.size} seleccionadas`;
+
+  if (selectedDispatchAnimalIds.size > 0) {
+    const animals = getActiveBatchAnimals(batchId).filter(a => selectedDispatchAnimalIds.has(a.id));
+    const headInput = document.getElementById('dispatchHeadCount');
+    if (headInput) headInput.value = animals.length;
+
+    const avgInput = document.getElementById('dispatchAvgWeight');
+    const totalW = animals.reduce((acc, a) => acc + (parseFloat(a.weight_kg) || 0), 0);
+    if (avgInput && totalW > 0) {
+      avgInput.value = Math.round((totalW / animals.length) * 10) / 10;
+    }
+    updateDispatchTotalWeight();
+  }
+}
+
+export async function toggleDispatchAnimal(animalId) {
+  const batchId = document.getElementById('dispatchBatchSelect')?.value;
+  if (selectedDispatchAnimalIds.has(animalId)) {
+    selectedDispatchAnimalIds.delete(animalId);
+  } else {
+    selectedDispatchAnimalIds.add(animalId);
+  }
+  renderDispatchAnimalsSelector(batchId);
+  syncHeadCountFromSelectedAnimals(batchId);
+  await refreshDispatchWithdrawalStatus(batchId);
+}
+
+export async function selectCleanDispatchAnimals() {
+  const batchId = document.getElementById('dispatchBatchSelect')?.value;
+  selectedDispatchAnimalIds = new Set(
+    getActiveBatchAnimals(batchId).filter(a => !a.is_under_withdrawal).map(a => a.id)
+  );
+  renderDispatchAnimalsSelector(batchId);
+  syncHeadCountFromSelectedAnimals(batchId);
+  await refreshDispatchWithdrawalStatus(batchId);
+}
+
+export async function clearDispatchAnimals() {
+  const batchId = document.getElementById('dispatchBatchSelect')?.value;
+  selectedDispatchAnimalIds.clear();
+  renderDispatchAnimalsSelector(batchId);
+  await refreshDispatchWithdrawalStatus(batchId);
+}
+
 export async function loadDispatches() {
   try {
     state.dispatches = await dispatchesApi.getAll();
@@ -78,10 +213,11 @@ export async function onDispatchBatchChange() {
   const batchId = sel.value;
   const batch = (state.batches || []).find(b => b.id === batchId);
 
+  selectedDispatchAnimalIds.clear();
+
   const paddockEl = document.getElementById('dispatchOriginPaddock');
   const stockEl = document.getElementById('dispatchBatchStock');
   const avgInput = document.getElementById('dispatchAvgWeight');
-  const noticeEl = document.getElementById('dispatchWithdrawalNotice');
 
   if (batch) {
     if (paddockEl) paddockEl.textContent = `📍 Potrero: ${batch.paddock_name || ''}`;
@@ -91,47 +227,8 @@ export async function onDispatchBatchChange() {
     }
   }
 
-  if (batchId && noticeEl) {
-    try {
-      const check = await dispatchesApi.checkWithdrawal(batchId);
-      if (check && check.has_active_withdrawal) {
-        noticeEl.className = "p-4 rounded-xl border-2 bg-rose-50 border-rose-500 text-rose-950 flex items-start space-x-3";
-        noticeEl.innerHTML = `
-          <span class="text-3xl text-rose-600">🚨</span>
-          <div>
-            <span class="font-black text-sm uppercase block text-rose-900 tracking-wider">¡DESPACHO BLOQUEADO! Hacienda bajo período de carencia SENASA</span>
-            <p class="text-xs text-rose-800 font-semibold mt-1">
-              ${check.warning_message}
-            </p>
-            <span class="inline-block mt-2 text-[11px] font-black bg-rose-600 text-white px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-              Bloqueo Estricto (HTTP 422) — No Apto para Faena
-            </span>
-          </div>
-        `;
-        noticeEl.classList.remove('hidden');
-        const submitBtn = document.querySelector('#dispatchFormContainer button[onclick*="submitDispatchForm"]');
-        if (submitBtn) {
-          submitBtn.disabled = true;
-          submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
-        }
-      } else {
-        noticeEl.className = "p-3 rounded-xl border-2 bg-emerald-50 border-emerald-400 text-emerald-950 flex items-center space-x-2";
-        noticeEl.innerHTML = `
-          <span class="text-xl">✅</span>
-          <span class="text-xs font-bold text-emerald-900">Hacienda apta para traslado y faena. Sin carencias farmacológicas vigentes.</span>
-        `;
-        noticeEl.classList.remove('hidden');
-        const submitBtn = document.querySelector('#dispatchFormContainer button[onclick*="submitDispatchForm"]');
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
-        }
-      }
-    } catch (e) {
-      noticeEl.classList.add('hidden');
-    }
-  }
-
+  renderDispatchAnimalsSelector(batchId);
+  await refreshDispatchWithdrawalStatus(batchId);
   updateDispatchTotalWeight();
 }
 
@@ -211,6 +308,7 @@ export async function submitDispatchForm(refreshCallback) {
   }
 
   try {
+    const selectedIds = Array.from(selectedDispatchAnimalIds);
     const created = await dispatchesApi.create({
       batch_id: batchId,
       destination_type: destType,
@@ -220,14 +318,16 @@ export async function submitDispatchForm(refreshCallback) {
       driver_name: driver,
       driver_dni: dni,
       truck_plate: plate,
-      head_count: heads,
+      head_count: selectedIds.length > 0 ? selectedIds.length : heads,
       average_weight_kg: avgWeight,
       deduct_from_stock: deduct,
       operator_name: operator || 'Encargado de Campo',
       notes: notes,
-      external_dte_number: externalDte
+      external_dte_number: externalDte,
+      animal_ids: selectedIds.length > 0 ? selectedIds : null
     });
 
+    selectedDispatchAnimalIds.clear();
     sounds.playPositiveChime();
     sounds.speak(`Remito interno emitido: ${heads} animales`);
     showToast(`Remito ${created?.dispatch_number || ''} emitido con éxito`, 'success');
@@ -257,6 +357,22 @@ export async function viewDispatchReceipt(idOrNumber) {
     document.getElementById('receiptHeads').textContent = `${data.head_count} cab`;
     document.getElementById('receiptAvgWeight').textContent = `${data.average_weight_kg || 0} kg`;
     document.getElementById('receiptTotalWeight').textContent = `${(data.total_weight_kg || 0).toLocaleString('es-AR')} kg`;
+
+    const animalsSection = document.getElementById('receiptAnimalsSection');
+    const animalsTagsEl = document.getElementById('receiptAnimalsTags');
+    if (animalsSection && animalsTagsEl) {
+      if (Array.isArray(data.animals) && data.animals.length > 0) {
+        animalsSection.classList.remove('hidden');
+        animalsTagsEl.innerHTML = data.animals.map(a => `
+          <span class="px-2 py-0.5 rounded-md bg-white border border-slate-300 font-mono text-xs font-black text-slate-800">
+            🏷️ ${a.tag_number}${a.weight_kg ? ` (${a.weight_kg} kg)` : ''}
+          </span>
+        `).join('');
+      } else {
+        animalsSection.classList.add('hidden');
+        animalsTagsEl.innerHTML = '';
+      }
+    }
 
     const healthBox = document.getElementById('receiptHealthDeclarationBox');
     const healthText = document.getElementById('receiptHealthText');

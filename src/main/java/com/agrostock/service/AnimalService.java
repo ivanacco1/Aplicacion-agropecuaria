@@ -2,6 +2,7 @@ package com.agrostock.service;
 
 import com.agrostock.dto.AnimalCreate;
 import com.agrostock.dto.AnimalStatusUpdate;
+import com.agrostock.dto.AnimalTreatmentCreate;
 import com.agrostock.dto.AnimalWeighing;
 import com.agrostock.dto.BulkAnimalDeleteRequest;
 import org.springframework.http.HttpStatus;
@@ -92,33 +93,8 @@ public class AnimalService {
             String animalId = (String) r.get("id");
             String batchId = (String) r.get("batch_id");
 
-            // Carencia farmacológica
-            if (batchId != null && !batchId.isBlank()) {
-                Optional<Map<String, Object>> activeWithdrawal = jdbcClient.sql("""
-                    SELECT he.withdrawal_end_date, s.name as medicine_name
-                    FROM health_events he
-                    JOIN supplies s ON he.supply_id = s.id
-                    WHERE he.batch_id = ? AND he.withdrawal_end_date >= ?
-                    ORDER BY he.withdrawal_end_date DESC
-                    LIMIT 1
-                """).params(batchId, today.toString()).query().listOfRows().stream().findFirst();
-
-                if (activeWithdrawal.isPresent()) {
-                    String endDateStr = (String) activeWithdrawal.get().get("withdrawal_end_date");
-                    LocalDate endDate = LocalDate.parse(endDateStr);
-                    long daysLeft = Math.max(0, ChronoUnit.DAYS.between(today, endDate) + 1);
-                    animal.put("is_under_withdrawal", true);
-                    animal.put("withdrawal_days_left", daysLeft);
-                    animal.put("withdrawal_medicine", activeWithdrawal.get().get("medicine_name"));
-                    animal.put("withdrawal_end_date", endDateStr);
-                } else {
-                    animal.put("is_under_withdrawal", false);
-                    animal.put("withdrawal_days_left", 0);
-                }
-            } else {
-                animal.put("is_under_withdrawal", false);
-                animal.put("withdrawal_days_left", 0);
-            }
+            // Carencia farmacológica (lote + tratamiento individual)
+            enrichWithdrawal(animal, animalId, batchId, today);
 
             // 1. Cálculo de Ganancia Diaria de Peso (GDP) primero
             List<Map<String, Object>> animalWeighings = weighingsByAnimal.getOrDefault(animalId, Collections.emptyList());
@@ -216,7 +192,7 @@ public class AnimalService {
         // Ahora enriquecer con Reproductivo y Proyección de Faena (con GDP disponible)
         enrichReproductiveAndSlaughter(animal, today);
 
-        // 2. Historial de Vacunación del Lote
+        // 2. Historial de Vacunación del Lote y Carencia combinada (Lote + Individual)
         if (batchId != null) {
             List<Map<String, Object>> batchVaccines = jdbcClient.sql("""
                 SELECT he.*, s.name as supply_name, s.unit_of_measure, s.withdrawal_days
@@ -226,8 +202,21 @@ public class AnimalService {
                 ORDER BY he.application_date DESC
             """).param(batchId).query().listOfRows();
             animal.put("batch_vaccines", batchVaccines);
+        } else {
+            animal.put("batch_vaccines", Collections.emptyList());
+        }
+        enrichWithdrawal(animal, animalId, batchId, today);
 
-            Optional<Map<String, Object>> activeWithdrawal = jdbcClient.sql("""
+        return animal;
+    }
+
+    private void enrichWithdrawal(Map<String, Object> animal, String animalId, String batchId, LocalDate today) {
+        LocalDate latestEnd = null;
+        String medicine = null;
+        String source = null;
+
+        if (batchId != null && !batchId.isBlank()) {
+            Optional<Map<String, Object>> batchW = jdbcClient.sql("""
                 SELECT he.withdrawal_end_date, s.name as medicine_name
                 FROM health_events he
                 JOIN supplies s ON he.supply_id = s.id
@@ -236,25 +225,49 @@ public class AnimalService {
                 LIMIT 1
             """).params(batchId, today.toString()).query().listOfRows().stream().findFirst();
 
-            if (activeWithdrawal.isPresent()) {
-                String endDateStr = (String) activeWithdrawal.get().get("withdrawal_end_date");
-                LocalDate endDate = LocalDate.parse(endDateStr);
-                long daysLeft = Math.max(0, ChronoUnit.DAYS.between(today, endDate) + 1);
-                animal.put("is_under_withdrawal", true);
-                animal.put("withdrawal_days_left", daysLeft);
-                animal.put("withdrawal_medicine", activeWithdrawal.get().get("medicine_name"));
-                animal.put("withdrawal_end_date", endDateStr);
-            } else {
-                animal.put("is_under_withdrawal", false);
-                animal.put("withdrawal_days_left", 0);
+            if (batchW.isPresent() && batchW.get().get("withdrawal_end_date") != null) {
+                try {
+                    latestEnd = LocalDate.parse((String) batchW.get().get("withdrawal_end_date"));
+                    medicine = (String) batchW.get().get("medicine_name");
+                    source = "lote";
+                } catch (Exception ignored) {}
             }
-        } else {
-            animal.put("batch_vaccines", List.of());
-            animal.put("is_under_withdrawal", false);
-            animal.put("withdrawal_days_left", 0);
         }
 
-        return animal;
+        try {
+            Optional<Map<String, Object>> indW = jdbcClient.sql("""
+                SELECT ae.withdrawal_end_date, COALESCE(s.name, 'Tratamiento individual') as medicine_name
+                FROM animal_events ae
+                LEFT JOIN supplies s ON ae.supply_id = s.id
+                WHERE ae.animal_id = ? AND ae.withdrawal_end_date IS NOT NULL AND ae.withdrawal_end_date >= ?
+                ORDER BY ae.withdrawal_end_date DESC
+                LIMIT 1
+            """).params(animalId, today.toString()).query().listOfRows().stream().findFirst();
+
+            if (indW.isPresent() && indW.get().get("withdrawal_end_date") != null) {
+                LocalDate indEnd = LocalDate.parse((String) indW.get().get("withdrawal_end_date"));
+                if (latestEnd == null || indEnd.isAfter(latestEnd) || indEnd.isEqual(latestEnd)) {
+                    latestEnd = indEnd;
+                    medicine = (String) indW.get().get("medicine_name");
+                    source = "individual";
+                }
+            }
+        } catch (Exception ignored) {
+            // Compatibilidad con esquemas de prueba antiguos sin columna withdrawal_end_date en animal_events
+        }
+
+        if (latestEnd != null) {
+            long daysLeft = Math.max(0, ChronoUnit.DAYS.between(today, latestEnd) + 1);
+            animal.put("is_under_withdrawal", true);
+            animal.put("withdrawal_days_left", daysLeft);
+            animal.put("withdrawal_medicine", medicine);
+            animal.put("withdrawal_end_date", latestEnd.toString());
+            animal.put("withdrawal_source", source);
+        } else {
+            animal.put("is_under_withdrawal", false);
+            animal.put("withdrawal_days_left", 0);
+            animal.put("withdrawal_source", null);
+        }
     }
 
     private void enrichReproductiveAndSlaughter(Map<String, Object> animal, LocalDate today) {
@@ -623,6 +636,99 @@ public class AnimalService {
         }
 
         return resp;
+    }
+
+    public Map<String, Object> recordTreatment(String animalId, AnimalTreatmentCreate dto) {
+        if (dto == null || dto.supply_id() == null || dto.supply_id().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debe seleccionar un medicamento/insumo");
+        }
+        double dose = dto.dose() != null ? dto.dose() : 1.0;
+        if (dose <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La dosis aplicada debe ser mayor a 0");
+        }
+
+        Optional<Map<String, Object>> animalOpt = jdbcClient.sql("SELECT id, tag_number FROM individual_animals WHERE id = ? OR tag_number = ? LIMIT 1")
+                .params(animalId, animalId)
+                .query().listOfRows().stream().findFirst();
+        if (animalOpt.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Animal no encontrado");
+        }
+        String resolvedAnimalId = (String) animalOpt.get().get("id");
+        String tagNumber = (String) animalOpt.get().get("tag_number");
+
+        Optional<Map<String, Object>> supplyOpt = jdbcClient.sql("SELECT id, name, withdrawal_days, unit_of_measure FROM supplies WHERE id = ?")
+                .param(dto.supply_id())
+                .query().listOfRows().stream().findFirst();
+        if (supplyOpt.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Medicamento/insumo no encontrado");
+        }
+
+        String supplyName = (String) supplyOpt.get().get("name");
+        int withdrawalDays = supplyOpt.get().get("withdrawal_days") != null
+                ? ((Number) supplyOpt.get().get("withdrawal_days")).intValue()
+                : 0;
+
+        LocalDate eventDate = LocalDate.now();
+        if (dto.event_date() != null && !dto.event_date().isBlank()) {
+            try {
+                eventDate = LocalDate.parse(dto.event_date().trim());
+            } catch (Exception e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fecha de aplicación inválida (usar YYYY-MM-DD)");
+            }
+        }
+        String withdrawalEndDate = withdrawalDays > 0 ? eventDate.plusDays(withdrawalDays).toString() : null;
+        String eventType = (dto.event_type() != null && !dto.event_type().isBlank()) ? dto.event_type().trim().toLowerCase() : "tratamiento";
+        String operator = (dto.operator_name() != null && !dto.operator_name().isBlank()) ? dto.operator_name().trim() : "Veterinario";
+        String description = (dto.description() != null && !dto.description().isBlank())
+                ? dto.description().trim()
+                : String.format(Locale.US, "Aplicación individual de %s (%.2f %s)", supplyName, dose,
+                    supplyOpt.get().get("unit_of_measure") != null ? supplyOpt.get().get("unit_of_measure") : "u");
+
+        boolean stockDeducted = false;
+        if (dto.warehouse_id() != null && !dto.warehouse_id().isBlank()) {
+            Optional<Map<String, Object>> stockOpt = jdbcClient.sql(
+                    "SELECT id, current_quantity FROM supply_stocks WHERE warehouse_id = ? AND supply_id = ?")
+                    .params(dto.warehouse_id(), dto.supply_id())
+                    .query().listOfRows().stream().findFirst();
+            if (stockOpt.isPresent()) {
+                double current = ((Number) stockOpt.get().get("current_quantity")).doubleValue();
+                if (current >= dose) {
+                    jdbcClient.sql("UPDATE supply_stocks SET current_quantity = ? WHERE id = ?")
+                            .params(Math.round((current - dose) * 100.0) / 100.0, stockOpt.get().get("id"))
+                            .update();
+                    jdbcClient.sql("""
+                        INSERT INTO supply_movements (id, warehouse_id, supply_id, movement_type, quantity, notes)
+                        VALUES (?, ?, ?, 'consumo_animal', ?, ?)
+                    """).params(UUID.randomUUID().toString(), dto.warehouse_id(), dto.supply_id(), -dose,
+                            "Tratamiento individual caravana " + tagNumber).update();
+                    stockDeducted = true;
+                }
+            }
+        }
+
+        String eventId = UUID.randomUUID().toString();
+        jdbcClient.sql("""
+            INSERT INTO animal_events (
+                id, animal_id, event_type, event_date, supply_id, dose,
+                withdrawal_end_date, warehouse_id, operator_name, description
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """).params(
+                eventId, resolvedAnimalId, eventType, eventDate.toString(), dto.supply_id(), dose,
+                withdrawalEndDate, dto.warehouse_id(), operator, description
+        ).update();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("id", eventId);
+        result.put("status", "success");
+        result.put("animal_id", resolvedAnimalId);
+        result.put("tag_number", tagNumber);
+        result.put("supply_name", supplyName);
+        result.put("dose", dose);
+        result.put("event_date", eventDate.toString());
+        result.put("withdrawal_days", withdrawalDays);
+        result.put("withdrawal_end_date", withdrawalEndDate);
+        result.put("stock_deducted", stockDeducted);
+        return result;
     }
 
     public Map<String, Object> deleteAnimal(String animalId) {

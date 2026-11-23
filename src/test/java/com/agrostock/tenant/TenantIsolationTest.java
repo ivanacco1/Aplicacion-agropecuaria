@@ -35,7 +35,7 @@ class TenantIsolationTest {
         when(delegate.getConnection()).thenReturn(conn);
         when(conn.getMetaData()).thenReturn(meta);
         when(meta.getDatabaseProductName()).thenReturn("PostgreSQL");
-        when(conn.prepareStatement("SELECT set_config('app.current_tenant_id', ?, true)")).thenReturn(ps);
+        when(conn.prepareStatement("SELECT set_config('app.current_tenant_id', ?, false)")).thenReturn(ps);
 
         TenantDatabaseInterceptor interceptor = new TenantDatabaseInterceptor();
         TenantAwareDataSource awareDataSource = new TenantAwareDataSource(delegate, interceptor);
@@ -65,5 +65,27 @@ class TenantIsolationTest {
         awareDataSource.getConnection();
 
         verify(conn, never()).prepareStatement(anyString());
+    }
+
+    @Test
+    @DisplayName("TenantAwareDataSource debe limpiar app.current_tenant_id en PostgreSQL cuando TenantContext es null")
+    void testTenantAwareDataSource_ResetsWhenTenantNull() throws Exception {
+        TenantContext.clear();
+
+        DataSource delegate = mock(DataSource.class);
+        Connection conn = mock(Connection.class);
+        DatabaseMetaData meta = mock(DatabaseMetaData.class);
+        PreparedStatement ps = mock(PreparedStatement.class);
+
+        when(delegate.getConnection()).thenReturn(conn);
+        when(conn.getMetaData()).thenReturn(meta);
+        when(meta.getDatabaseProductName()).thenReturn("PostgreSQL");
+        when(conn.prepareStatement("RESET app.current_tenant_id")).thenReturn(ps);
+
+        TenantAwareDataSource awareDataSource = new TenantAwareDataSource(delegate, new TenantDatabaseInterceptor());
+        awareDataSource.getConnection();
+
+        verify(ps).execute();
+        verify(ps).close();
     }
 }

@@ -28,8 +28,20 @@ public class DispatchController {
     }
 
     @GetMapping("/check-withdrawal/{batchId}")
-    public Map<String, Object> checkWithdrawal(@PathVariable String batchId) {
-        return dispatchService.checkBatchWithdrawal(batchId);
+    public Map<String, Object> checkWithdrawal(
+            @PathVariable String batchId,
+            @RequestParam(required = false) List<String> animal_ids) {
+        if (animal_ids == null || animal_ids.isEmpty()) {
+            return dispatchService.checkBatchWithdrawal(batchId);
+        }
+        return dispatchService.checkWithdrawal(batchId, animal_ids);
+    }
+
+    @GetMapping("/check-withdrawal")
+    public Map<String, Object> checkWithdrawalFlexible(
+            @RequestParam(required = false) String batch_id,
+            @RequestParam(required = false) List<String> animal_ids) {
+        return dispatchService.checkWithdrawal(batch_id, animal_ids);
     }
 
     @PostMapping

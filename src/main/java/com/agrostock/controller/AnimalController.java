@@ -2,6 +2,7 @@ package com.agrostock.controller;
 
 import com.agrostock.dto.AnimalCreate;
 import com.agrostock.dto.AnimalStatusUpdate;
+import com.agrostock.dto.AnimalTreatmentCreate;
 import com.agrostock.dto.AnimalWeighing;
 import com.agrostock.dto.BulkAnimalDeleteRequest;
 import com.agrostock.service.AnimalService;
@@ -46,6 +47,11 @@ public class AnimalController {
     @PostMapping("/{id}/weigh")
     public Map<String, Object> weighAnimal(@PathVariable String id, @RequestBody AnimalWeighing dto) {
         return animalService.recordWeighing(id, dto);
+    }
+
+    @PostMapping("/{id}/treatments")
+    public Map<String, Object> recordAnimalTreatment(@PathVariable String id, @RequestBody AnimalTreatmentCreate dto) {
+        return animalService.recordTreatment(id, dto);
     }
 
     @DeleteMapping("/{id}")

@@ -304,6 +304,50 @@ public class SummaryService {
         result.put("herd_avg_gdp", herdAvgGdp);
         result.put("herd_gdp_text", herdGdpText);
 
+        // 9. Alertas de Calendario Sanitario Preventivo
+        List<Map<String, Object>> sanitaryAlerts = new ArrayList<>();
+        int overdueCampaignsCount = 0;
+        int upcomingCampaignsCount = 0;
+        try {
+            List<Map<String, Object>> pendingCampaigns = jdbcClient.sql("""
+                SELECT sc.id, sc.name, sc.campaign_type, sc.scheduled_date,
+                       lb.name as batch_name, lc.name as category_name, s.name as supply_name
+                FROM sanitary_campaigns sc
+                LEFT JOIN livestock_batches lb ON sc.target_batch_id = lb.id
+                LEFT JOIN livestock_categories lc ON sc.target_category_id = lc.id
+                LEFT JOIN supplies s ON sc.supply_id = s.id
+                WHERE sc.status IN ('pendiente', 'vencida')
+                ORDER BY sc.scheduled_date ASC
+            """).query().listOfRows();
+
+            for (Map<String, Object> c : pendingCampaigns) {
+                String schedStr = (String) c.get("scheduled_date");
+                if (schedStr == null || schedStr.isBlank()) continue;
+                try {
+                    long days = ChronoUnit.DAYS.between(today, LocalDate.parse(schedStr));
+                    if (days < 0) {
+                        overdueCampaignsCount++;
+                        Map<String, Object> alert = new HashMap<>(c);
+                        alert.put("computed_status", "vencida");
+                        alert.put("days_until_due", days);
+                        sanitaryAlerts.add(alert);
+                    } else if (days <= 15) {
+                        upcomingCampaignsCount++;
+                        Map<String, Object> alert = new HashMap<>(c);
+                        alert.put("computed_status", "proxima");
+                        alert.put("days_until_due", days);
+                        sanitaryAlerts.add(alert);
+                    }
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {
+            // Compatibilidad con esquemas de prueba sin tabla sanitary_campaigns
+        }
+
+        result.put("overdue_campaigns_count", overdueCampaignsCount);
+        result.put("upcoming_campaigns_count", upcomingCampaignsCount);
+        result.put("sanitary_alerts", sanitaryAlerts);
+
         return result;
     }
 
@@ -447,6 +491,42 @@ public class SummaryService {
             task.put("target_id", sa.get("id"));
             tasks.add(task);
         }
+
+        // E. Campañas Sanitarias Preventivas (Vencidas o Próximas ≤ 15 días)
+        try {
+            List<Map<String, Object>> campaigns = jdbcClient.sql("""
+                SELECT sc.id, sc.name, sc.campaign_type, sc.scheduled_date,
+                       COALESCE(lb.name, lc.name, 'Todo el rodeo') as target_name
+                FROM sanitary_campaigns sc
+                LEFT JOIN livestock_batches lb ON sc.target_batch_id = lb.id
+                LEFT JOIN livestock_categories lc ON sc.target_category_id = lc.id
+                WHERE sc.status IN ('pendiente', 'vencida')
+                ORDER BY sc.scheduled_date ASC
+                LIMIT 6
+            """).query().listOfRows();
+
+            for (Map<String, Object> c : campaigns) {
+                String schedStr = (String) c.get("scheduled_date");
+                if (schedStr == null || schedStr.isBlank()) continue;
+                try {
+                    long days = ChronoUnit.DAYS.between(today, LocalDate.parse(schedStr));
+                    if (days <= 15) {
+                        Map<String, Object> task = new LinkedHashMap<>();
+                        task.put("id", UUID.randomUUID().toString());
+                        task.put("category", "sanidad_programada");
+                        task.put("urgency", days < 0 ? "urgente" : (days <= 5 ? "atencion" : "programado"));
+                        task.put("title", (days < 0 ? "⚠️ Campaña Vencida: " : "📅 Campaña Sanitaria: ") + c.get("name"));
+                        task.put("subtitle", (days < 0 ? "Vencida hace " + (-days) + "d" : (days == 0 ? "¡Vence HOY!" : "En " + days + " días")) + " • " + c.get("target_name"));
+                        task.put("date_label", schedStr);
+                        task.put("days_left", days);
+                        task.put("target_tab", "plan_sanitario");
+                        task.put("action_label", "Plan Sanitario");
+                        task.put("target_id", c.get("id"));
+                        tasks.add(task);
+                    }
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
 
         // Ordenar: urgentes primero
         tasks.sort((t1, t2) -> {

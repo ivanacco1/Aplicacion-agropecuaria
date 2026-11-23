@@ -25,6 +25,7 @@ export const TAB_GROUPS = [
     parentTab: 'sanidad',
     items: [
       { id: 'sanidad', label: 'Vacunar / Curar', icon: 'syringe' },
+      { id: 'plan_sanitario', label: 'Plan Sanitario', icon: 'calendar-check' },
       { id: 'tratamientos', label: 'Libro Sanitario', icon: 'clipboard-list' },
       { id: 'farmacia', label: 'Comida y Remedios', icon: 'package' }
     ]
@@ -38,7 +39,7 @@ export const TAB_GROUPS = [
   }
 ];
 
-const FIELD_TABS = ['manga', 'hacienda', 'croquis', 'caravanas', 'sanidad', 'tratamientos', 'farmacia'];
+const FIELD_TABS = ['manga', 'hacienda', 'croquis', 'caravanas', 'sanidad', 'plan_sanitario', 'tratamientos', 'farmacia'];
 
 function getTabGroup(tabName) {
   return TAB_GROUPS.find(g => g.items.some(item => item.id === tabName)) || null;
@@ -204,6 +205,7 @@ export function switchTab(tabName, options = {}) {
     hacienda: 'Hacienda & Potreros',
     farmacia: 'Sanidad / Comida y Remedios',
     sanidad: 'Sanidad / Vacunar y Curar',
+    plan_sanitario: 'Sanidad / Plan Sanitario Preventivo',
     tratamientos: 'Sanidad / Libro Sanitario',
     caravanas: 'Caravanas & Animales',
     guias: 'Remitos de Carga',

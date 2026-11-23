@@ -111,7 +111,19 @@ public class JwtTokenProvider {
         return getClaims(token).get("establishment", String.class);
     }
 
+    public boolean isRefreshToken(String token) {
+        try {
+            return "REFRESH".equals(getClaims(token).get("token_type", String.class));
+        } catch (JwtException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     public long getAccessTokenValidityMs() {
         return accessTokenValidityMs;
+    }
+
+    public long getRefreshTokenValidityMs() {
+        return refreshTokenValidityMs;
     }
 }

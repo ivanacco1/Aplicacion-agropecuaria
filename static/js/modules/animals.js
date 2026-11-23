@@ -531,11 +531,12 @@ export async function openAnimalCard(idOrTag) {
     const healthBanner = document.getElementById('cardAnimalHealthBanner');
     if (healthBanner) {
       if (data.is_under_withdrawal) {
+        const sourceLabel = data.withdrawal_source === 'individual' ? 'Tratamiento Individual' : 'Tratamiento del Lote';
         healthBanner.className = "p-3.5 rounded-xl border-2 bg-rose-50 border-rose-400 text-rose-900 flex items-start space-x-3";
         healthBanner.innerHTML = `
           <span class="text-2xl">🚨</span>
           <div>
-            <span class="font-black text-sm uppercase block">Hacienda bajo Carencia Sanitaria</span>
+            <span class="font-black text-sm uppercase block">Hacienda bajo Carencia Sanitaria (${sourceLabel})</span>
             <p class="text-xs font-medium mt-0.5">
               Tratado con <strong>${data.withdrawal_medicine}</strong>. No apto para faena hasta el <strong>${data.withdrawal_end_date}</strong> (faltan <strong>${data.withdrawal_days_left} días</strong>).
             </p>
@@ -550,6 +551,28 @@ export async function openAnimalCard(idOrTag) {
             <p class="text-xs font-medium mt-0.5">Sin tiempos de espera sanitarios vigentes. Cumplimiento de normas SENASA.</p>
           </div>
         `;
+      }
+    }
+
+    // Mostrar/ocultar formulario de tratamiento individual solo para OWNER / VET
+    const canTreat = ['OWNER', 'VET'].includes(getActiveRole());
+    const treatBox = document.getElementById('cardIndividualTreatmentBox');
+    if (treatBox) {
+      treatBox.classList.toggle('hidden', !canTreat);
+      if (canTreat) {
+        const supSel = document.getElementById('cardTreatmentSupply');
+        if (supSel) {
+          const vetSupplies = (state.supplies || []).filter(s => (s.supply_type || '').toLowerCase().includes('vet') || (s.withdrawal_days || 0) > 0 || true);
+          supSel.innerHTML = vetSupplies.length > 0
+            ? vetSupplies.map(s => `<option value="${s.id}">${s.name} (${s.withdrawal_days || 0}d carencia)</option>`).join('')
+            : '<option value="">Sin insumos cargados</option>';
+        }
+        const whSel = document.getElementById('cardTreatmentWarehouse');
+        if (whSel) {
+          const warehouses = state.warehouses || [];
+          whSel.innerHTML = '<option value="">Sin descontar depósito</option>' +
+            warehouses.map(w => `<option value="${w.id}">${w.name}</option>`).join('');
+        }
       }
     }
 
@@ -621,15 +644,38 @@ export async function openAnimalCard(idOrTag) {
 
     const vacBody = document.getElementById('cardAnimalVaccinesBody');
     if (vacBody) {
-      if (!data.batch_vaccines || data.batch_vaccines.length === 0) {
-        vacBody.innerHTML = `<tr><td colspan="4" class="text-center py-3 text-slate-400 font-bold">Sin vacunas registradas para el lote</td></tr>`;
+      const individualTreatments = (data.events || [])
+        .filter(ev => ['tratamiento', 'vacuna', 'desparasitacion'].includes((ev.event_type || '').toLowerCase()))
+        .map(ev => ({
+          date: ev.event_date || '-',
+          origin: 'Individual',
+          supply: ev.supply_name || ev.description || 'Tratamiento individual',
+          dose: ev.dose ? `${ev.dose}` : '1',
+          withdrawal: ev.withdrawal_end_date ? `Hasta ${ev.withdrawal_end_date}` : 'Sin carencia'
+        }));
+
+      const batchTreatments = (data.batch_vaccines || []).map(v => ({
+        date: v.application_date || '-',
+        origin: 'Lote',
+        supply: v.supply_name || '-',
+        dose: `${v.dose_per_head || 0} ${v.unit_of_measure || ''}/cab`,
+        withdrawal: v.withdrawal_end_date ? `Hasta ${v.withdrawal_end_date}` : `${v.withdrawal_days || 0} días`
+      }));
+
+      const combined = [...individualTreatments, ...batchTreatments].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+      if (combined.length === 0) {
+        vacBody.innerHTML = `<tr><td colspan="5" class="text-center py-3 text-slate-400 font-bold">Sin tratamientos ni vacunas registradas</td></tr>`;
       } else {
-        vacBody.innerHTML = data.batch_vaccines.map(v => `
+        vacBody.innerHTML = combined.map(t => `
           <tr class="hover:bg-slate-50">
-            <td class="py-2.5 px-3 font-bold text-slate-700">${v.application_date}</td>
-            <td class="py-2.5 px-3 font-bold text-slate-900">${v.supply_name}</td>
-            <td class="py-2.5 px-3 font-medium text-slate-600">${v.dose_per_head} ${v.unit_of_measure}/cab</td>
-            <td class="py-2.5 px-3 font-bold text-slate-700">${v.withdrawal_days || 0} días</td>
+            <td class="py-2.5 px-3 font-bold text-slate-700">${t.date}</td>
+            <td class="py-2.5 px-3">
+              <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${t.origin === 'Individual' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700'}">${t.origin}</span>
+            </td>
+            <td class="py-2.5 px-3 font-bold text-slate-900">${t.supply}</td>
+            <td class="py-2.5 px-3 font-medium text-slate-600">${t.dose}</td>
+            <td class="py-2.5 px-3 font-bold text-slate-700">${t.withdrawal}</td>
           </tr>
         `).join('');
       }
@@ -648,6 +694,51 @@ export async function openAnimalCard(idOrTag) {
     }
   } catch (e) {
     showToast('Error al abrir la ficha del animal', 'error');
+  }
+}
+
+export async function submitAnimalTreatment() {
+  const animal = state.currentAnimalCard;
+  if (!animal || !animal.id) {
+    showToast('No hay una caravana abierta para tratar', 'error');
+    return;
+  }
+
+  const supplyId = document.getElementById('cardTreatmentSupply')?.value;
+  const dose = parseFloat(document.getElementById('cardTreatmentDose')?.value);
+  const warehouseId = document.getElementById('cardTreatmentWarehouse')?.value || null;
+  const description = document.getElementById('cardTreatmentNotes')?.value.trim() || null;
+
+  if (!supplyId) {
+    showToast('Seleccioná un medicamento o vacuna', 'error');
+    return;
+  }
+  if (!dose || dose <= 0) {
+    showToast('Ingresá una dosis mayor a 0', 'error');
+    return;
+  }
+
+  try {
+    const res = await animalsApi.recordTreatment(animal.id, {
+      supply_id: supplyId,
+      dose: dose,
+      warehouse_id: warehouseId,
+      description: description
+    });
+
+    sounds.playPositiveChime();
+    const carenciaMsg = res.withdrawal_end_date
+      ? ` Carencia activa hasta ${res.withdrawal_end_date}.`
+      : ' Sin carencia farmacológica.';
+    showToast(`Tratamiento individual registrado (${res.supply_name}).${carenciaMsg}`, 'success');
+
+    const notesInput = document.getElementById('cardTreatmentNotes');
+    if (notesInput) notesInput.value = '';
+
+    await loadAnimals();
+    await openAnimalCard(animal.id);
+  } catch (e) {
+    showToast(e.message || 'Error al registrar tratamiento individual', 'error');
   }
 }
 

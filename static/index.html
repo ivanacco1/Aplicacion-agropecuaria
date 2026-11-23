@@ -146,7 +146,7 @@
           Sanidad & Logística
         </div>
         <div class="space-y-0.5">
-          <button onclick="switchTab('sanidad')" id="tab-sanidad" data-tab="sanidad" data-tab-group="sanidad,tratamientos,farmacia" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
+          <button onclick="switchTab('sanidad')" id="tab-sanidad" data-tab="sanidad" data-tab-group="sanidad,plan_sanitario,tratamientos,farmacia" class="nav-tab sidebar-nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60">
             <div class="flex items-center space-x-3">
               <i data-lucide="syringe" class="w-4 h-4 text-slate-400 dark:text-slate-500"></i>
               <span>Sanidad & Farmacia</span>
@@ -452,6 +452,27 @@
             <p class="text-xs sm:text-sm text-rose-700 dark:text-rose-300 mt-1 font-medium">Los siguientes lotes recibieron tratamientos y deben cumplir los días de seguridad antes de ser remitidos a faena o venta:</p>
             <div id="withdrawalAlertList" class="mt-3 space-y-2"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- Alerta Temprana: Calendario Sanitario Preventivo -->
+      <div id="sanitaryScheduleAlertBox" class="hidden bg-amber-500/10 border border-amber-500/30 dark:bg-amber-950/30 dark:border-amber-700/60 p-4 sm:p-5 rounded-2xl shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start space-x-3.5">
+            <div class="bg-amber-500 text-slate-950 p-2.5 rounded-xl flex-shrink-0 shadow-sm">
+              <i data-lucide="calendar-clock" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <h3 class="text-base sm:text-lg font-extrabold text-amber-950 dark:text-amber-200 tracking-tight">
+                Calendario Sanitario Preventivo
+              </h3>
+              <p id="sanitaryScheduleAlertSummary" class="text-xs sm:text-sm text-amber-800 dark:text-amber-300 font-medium mt-0.5">-</p>
+              <div id="sanitaryScheduleAlertList" class="mt-2 flex flex-wrap gap-2"></div>
+            </div>
+          </div>
+          <button onclick="switchTab('plan_sanitario')" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl shadow transition whitespace-nowrap">
+            Ver Plan Sanitario →
+          </button>
         </div>
       </div>
 
@@ -1608,6 +1629,106 @@
       </div>
     </section>
 
+    <!-- ==================== PESTAÑA: PLAN SANITARIO PREVENTIVO ==================== -->
+    <section id="view-plan_sanitario" class="tab-content hidden space-y-6">
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center space-x-2">
+            <span class="text-2xl">📅</span>
+            <span>Calendario Sanitario Preventivo Obligatorio</span>
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium">Programación de campañas (Aftosa, Brucelosis, Carbunclo, Clostridiales, Desparasitación) con ejecución directa al Libro Sanitario</p>
+        </div>
+      </div>
+
+      <!-- KPIs de Campañas -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 p-4 rounded-2xl">
+          <span class="text-xs font-bold text-rose-700 dark:text-rose-300 uppercase">Vencidas</span>
+          <span id="scheduleCountOverdue" class="block text-3xl font-black text-rose-900 dark:text-rose-200 mt-1">0</span>
+        </div>
+        <div class="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 p-4 rounded-2xl">
+          <span class="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase">Próximas (≤15d)</span>
+          <span id="scheduleCountUpcoming" class="block text-3xl font-black text-amber-900 dark:text-amber-200 mt-1">0</span>
+        </div>
+        <div class="bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/60 p-4 rounded-2xl">
+          <span class="text-xs font-bold text-sky-700 dark:text-sky-300 uppercase">Programadas</span>
+          <span id="scheduleCountPending" class="block text-3xl font-black text-sky-900 dark:text-sky-200 mt-1">0</span>
+        </div>
+        <div class="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 p-4 rounded-2xl">
+          <span class="text-xs font-bold text-emerald-700 dark:text-emerald-300 uppercase">Completadas</span>
+          <span id="scheduleCountCompleted" class="block text-3xl font-black text-emerald-900 dark:text-emerald-200 mt-1">0</span>
+        </div>
+      </div>
+
+      <!-- Formulario de Nueva Campaña Sanitaria -->
+      <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border-2 border-slate-200 dark:border-slate-800 space-y-4">
+        <h3 class="font-black text-slate-900 dark:text-white text-base flex items-center gap-2">
+          <span>➕</span>
+          <span>Programar Nueva Campaña o Recordatorio Sanitario</span>
+        </h3>
+        <form id="sanitaryCampaignForm" onsubmit="submitSanitaryCampaign(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">Nombre de Campaña *</label>
+            <input type="text" id="campName" required placeholder="Ej: Vacunación Antiaftosa 2da Campaña" class="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-bold">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">Tipo *</label>
+            <select id="campType" class="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-bold">
+              <option value="aftosa">🛡️ Aftosa (SENASA)</option>
+              <option value="brucelosis">🧬 Brucelosis</option>
+              <option value="carbunclo">🦠 Carbunclo</option>
+              <option value="clostridiales">💉 Clostridiales (Mancha/Gangrena)</option>
+              <option value="desparasitacion">🐛 Desparasitación</option>
+              <option value="otro">📋 Otro</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">Fecha Programada *</label>
+            <input type="date" id="campDate" required class="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-bold">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">Lote Destino</label>
+            <select id="campBatchSelect" class="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-semibold"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">Insumo / Vacuna</label>
+            <select id="campSupplySelect" class="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-semibold"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">Dosis/cab &amp; Recurrencia (días)</label>
+            <div class="grid grid-cols-2 gap-2">
+              <input type="number" id="campDose" step="0.5" min="0.1" value="2.0" title="Dosis por cabeza" class="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-bold">
+              <input type="number" id="campRecurrence" min="0" value="180" title="0 = puntual, 180 = semestral, 365 = anual" placeholder="Días" class="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-bold">
+            </div>
+          </div>
+          <div class="flex items-end">
+            <button type="submit" class="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-black text-sm rounded-xl shadow transition">
+              + Programar Campaña
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Barra de Filtros y Depósito de Ejecución -->
+      <div class="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
+        <div class="flex items-center gap-1.5 overflow-x-auto">
+          <button onclick="setScheduleFilter('all')" id="schedFilter-all" class="px-3 py-1.5 rounded-lg text-xs font-black bg-slate-900 text-white">Todas</button>
+          <button onclick="setScheduleFilter('vencida')" id="schedFilter-vencida" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700">Vencidas</button>
+          <button onclick="setScheduleFilter('proxima')" id="schedFilter-proxima" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700">Próximas</button>
+          <button onclick="setScheduleFilter('pendiente')" id="schedFilter-pendiente" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700">Programadas</button>
+          <button onclick="setScheduleFilter('completada')" id="schedFilter-completada" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700">Completadas</button>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <span class="font-bold text-slate-500 whitespace-nowrap">Depósito al ejecutar:</span>
+          <select id="campExecWarehouseSelect" class="p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-bold"></select>
+        </div>
+      </div>
+
+      <!-- Listado de Campañas -->
+      <div id="sanitaryScheduleList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </section>
+
     
 
     
@@ -1827,6 +1948,22 @@
             <div id="dispatchBatchInfoBar" class="mt-1.5 flex justify-between text-xs font-bold text-slate-600 bg-slate-100 p-2 rounded-lg">
               <span id="dispatchOriginPaddock">📍 Potrero: -</span>
               <span id="dispatchBatchStock">🐄 Stock Disponible: -</span>
+            </div>
+
+            <!-- Selección de Caravanas Individuales (Trazabilidad Individual) -->
+            <div id="dispatchAnimalsSelectorBox" class="mt-3 p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2 hidden">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span class="text-xs font-black uppercase text-slate-700">🏷️ Caravanas Individuales del Lote (opcional)</span>
+                  <span id="dispatchSelectedTagsCount" class="ml-2 text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">0 seleccionadas</span>
+                </div>
+                <div class="flex items-center gap-2 text-xs">
+                  <button type="button" onclick="selectCleanDispatchAnimals()" class="px-2.5 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold rounded-lg transition">Seleccionar aptas</button>
+                  <button type="button" onclick="clearDispatchAnimals()" class="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-lg transition">Limpiar</button>
+                </div>
+              </div>
+              <div id="dispatchAnimalsList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-1"></div>
+              <p class="text-[11px] text-slate-500 font-medium">Si seleccionás caravanas específicas, se validará su carencia individual y pasarán automáticamente a estado <strong>vendido/trasladado</strong>.</p>
             </div>
           </div>
 
@@ -2843,19 +2980,37 @@
       </div>
 
       <!-- Historial de Vacunación / Sanidad -->
-      <div class="space-y-2">
+      <div class="space-y-3">
         <h4 class="font-black text-slate-900 text-sm sm:text-base flex items-center space-x-2">
           <span>💉</span>
-          <span>Tratamientos Sanitarios y Vacunas del Lote</span>
+          <span>Tratamientos Sanitarios (Individuales y del Lote)</span>
         </h4>
+
+        <!-- Formulario Rápido de Tratamiento Individual (OWNER / VET) -->
+        <div id="cardIndividualTreatmentBox" class="hidden bg-indigo-50/70 p-3.5 rounded-xl border border-indigo-200 space-y-2.5 no-print">
+          <span class="text-xs font-black uppercase text-indigo-900 block">🩺 Registrar Tratamiento Individual (con Carencia SENASA)</span>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <select id="cardTreatmentSupply" class="p-2 bg-white border border-indigo-200 rounded-lg text-xs font-bold text-slate-800"></select>
+            <input type="number" id="cardTreatmentDose" step="0.1" min="0.1" value="1" placeholder="Dosis" class="p-2 bg-white border border-indigo-200 rounded-lg text-xs font-bold text-slate-800">
+            <select id="cardTreatmentWarehouse" class="p-2 bg-white border border-indigo-200 rounded-lg text-xs font-semibold text-slate-700"></select>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input type="text" id="cardTreatmentNotes" placeholder="Motivo / diagnóstico (ej: Queratoconjuntivitis ojo izq.)" class="flex-1 p-2 bg-white border border-indigo-200 rounded-lg text-xs font-medium text-slate-700">
+            <button type="button" onclick="submitAnimalTreatment()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs rounded-lg shadow transition">
+              Aplicar Tratamiento
+            </button>
+          </div>
+        </div>
+
         <div class="overflow-x-auto rounded-xl border border-slate-200">
           <table class="w-full text-left text-xs sm:text-sm">
             <thead class="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
               <tr>
                 <th class="py-2 px-3">Fecha</th>
+                <th class="py-2 px-3">Origen</th>
                 <th class="py-2 px-3">Remedio / Vacuna</th>
                 <th class="py-2 px-3">Dosis</th>
-                <th class="py-2 px-3">Carencia (Días)</th>
+                <th class="py-2 px-3">Carencia</th>
               </tr>
             </thead>
             <tbody id="cardAnimalVaccinesBody" class="divide-y divide-slate-100">
@@ -3003,6 +3158,12 @@
             </tr>
           </tbody>
         </table>
+
+        <!-- Detalle de Caravanas Embarcadas -->
+        <div id="receiptAnimalsSection" class="hidden bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5">
+          <span class="text-[10px] font-black uppercase text-slate-600 block">🏷️ Caravanas Individuales Embarcadas:</span>
+          <div id="receiptAnimalsTags" class="flex flex-wrap gap-1.5"></div>
+        </div>
       </div>
 
       <!-- 3. Certificación Sanitaria y Declaración Jurada de Carencia -->

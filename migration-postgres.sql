@@ -167,6 +167,25 @@ CREATE TABLE IF NOT EXISTS health_events (
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
+-- Calendario Sanitario Preventivo y Campañas Obligatorias
+CREATE TABLE IF NOT EXISTS sanitary_campaigns (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    name VARCHAR(150) NOT NULL,
+    campaign_type VARCHAR(50) NOT NULL,     -- 'aftosa', 'brucelosis', 'carbunclo', 'clostridiales', 'desparasitacion', 'otro'
+    target_batch_id UUID REFERENCES livestock_batches(id) ON DELETE SET NULL,
+    target_category_id UUID REFERENCES livestock_categories(id) ON DELETE SET NULL,
+    supply_id UUID REFERENCES supplies(id),
+    dose_per_head NUMERIC(8, 2) DEFAULT 2.0,
+    scheduled_date DATE NOT NULL,
+    recurrence_days INTEGER DEFAULT 0,
+    status VARCHAR(30) NOT NULL DEFAULT 'pendiente' CHECK (status IN ('pendiente', 'completada', 'vencida', 'cancelada')),
+    completed_date DATE,
+    generated_health_event_id UUID REFERENCES health_events(id) ON DELETE SET NULL,
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
 -- Animales Individuales (Trazabilidad Individual por Caravana / RFID)
 CREATE TABLE IF NOT EXISTS individual_animals (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -180,7 +199,7 @@ CREATE TABLE IF NOT EXISTS individual_animals (
     gender VARCHAR(20) NOT NULL CHECK (gender IN ('macho', 'hembra')),
     birth_date DATE,
     weight_kg NUMERIC(8, 2) DEFAULT 0.0,
-    status VARCHAR(30) DEFAULT 'activo' CHECK (status IN ('activo', 'vendido', 'muerto', 'faenado')),
+    status VARCHAR(30) DEFAULT 'activo' CHECK (status IN ('activo', 'vendido', 'trasladado', 'muerto', 'faenado')),
     rfid_chip VARCHAR(80),
     reproductive_status VARCHAR(40) DEFAULT 'normal', -- 'vacia', 'prenada', 'inseminada', 'parida'
     insemination_date DATE,
@@ -198,10 +217,13 @@ CREATE TABLE IF NOT EXISTS animal_events (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
     animal_id UUID NOT NULL REFERENCES individual_animals(id) ON DELETE CASCADE,
-    event_type VARCHAR(50) NOT NULL,        -- 'pesaje', 'tacto', 'vacuna', 'tratamiento', 'parto'
+    event_type VARCHAR(50) NOT NULL,        -- 'pesaje', 'tacto', 'vacuna', 'tratamiento', 'parto', 'despacho'
     event_date DATE DEFAULT CURRENT_DATE,
     weight_kg NUMERIC(8, 2),
     supply_id UUID REFERENCES supplies(id),
+    dose NUMERIC(8, 2),
+    withdrawal_end_date DATE,
+    warehouse_id UUID REFERENCES warehouses(id),
     operator_name VARCHAR(100),
     description TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
@@ -229,9 +251,22 @@ CREATE TABLE IF NOT EXISTS dispatch_notes (
     withdrawal_warning_text TEXT,
     operator_name VARCHAR(100),
     notes TEXT,
+    external_dte_number VARCHAR(80),
     dispatch_date TIMESTAMPTZ DEFAULT clock_timestamp(),
     created_at TIMESTAMPTZ DEFAULT clock_timestamp(),
     CONSTRAINT uq_tenant_dispatch_number UNIQUE (tenant_id, dispatch_number)
+);
+
+-- Caravanas Individuales Embarcadas por Remito de Despacho
+CREATE TABLE IF NOT EXISTS dispatch_note_animals (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    dispatch_note_id UUID NOT NULL REFERENCES dispatch_notes(id) ON DELETE CASCADE,
+    animal_id UUID NOT NULL REFERENCES individual_animals(id),
+    tag_number VARCHAR(50) NOT NULL,
+    weight_kg NUMERIC(8, 2),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT uq_tenant_dispatch_animal UNIQUE (tenant_id, dispatch_note_id, animal_id)
 );
 
 -- Precios de Referencia de Mercado por Categoría
@@ -261,10 +296,12 @@ CREATE INDEX IF NOT EXISTS idx_movements_tenant ON livestock_movements(tenant_id
 CREATE INDEX IF NOT EXISTS idx_supplies_tenant ON supplies(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_supply_stocks_tenant ON supply_stocks(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_health_events_tenant ON health_events(tenant_id, applied_date DESC);
+CREATE INDEX IF NOT EXISTS idx_sanitary_campaigns_tenant ON sanitary_campaigns(tenant_id, scheduled_date ASC);
 CREATE INDEX IF NOT EXISTS idx_animals_tenant_tag ON individual_animals(tenant_id, tag_number);
 CREATE INDEX IF NOT EXISTS idx_animals_tenant_status ON individual_animals(tenant_id, status);
 CREATE INDEX IF NOT EXISTS idx_animal_events_tenant ON animal_events(tenant_id, animal_id);
 CREATE INDEX IF NOT EXISTS idx_dispatches_tenant ON dispatch_notes(tenant_id, dispatch_date DESC);
+CREATE INDEX IF NOT EXISTS idx_dispatch_note_animals_tenant ON dispatch_note_animals(tenant_id, dispatch_note_id);
 CREATE INDEX IF NOT EXISTS idx_market_prices_tenant ON market_prices(tenant_id);
 
 -- ============================================================================
@@ -295,9 +332,11 @@ DECLARE
         'supplies',
         'supply_stocks',
         'health_events',
+        'sanitary_campaigns',
         'individual_animals',
         'animal_events',
         'dispatch_notes',
+        'dispatch_note_animals',
         'market_prices'
     ];
 BEGIN

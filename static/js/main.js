@@ -84,7 +84,12 @@ import {
   onHealthBatchSelect,
   onHealthSupplySelect,
   calculateHealthConsumption,
-  submitHealthEvent
+  submitHealthEvent,
+  loadSanitarySchedule,
+  setScheduleFilter,
+  submitSanitaryCampaign,
+  completeSanitaryCampaign,
+  deleteSanitaryCampaign
 } from './modules/health.js';
 
 import {
@@ -173,6 +178,7 @@ import {
   openAnimalWeigh,
   onWeighInputChange,
   submitAnimalWeighing,
+  submitAnimalTreatment,
   openNewAnimalModal,
   submitNewAnimal,
   renderAnimalWeightChart
@@ -188,7 +194,10 @@ import {
   setDispatchAllStock,
   scrollToDispatchForm,
   submitDispatchForm,
-  viewDispatchReceipt
+  viewDispatchReceipt,
+  toggleDispatchAnimal,
+  selectCleanDispatchAnimals,
+  clearDispatchAnimals
 } from './modules/dispatches.js';
 
 import {
@@ -298,6 +307,7 @@ registerTabHandler('manga', () => {
   updateSoundButtonUI();
 });
 registerTabHandler('tratamientos', () => applyHealthFilters());
+registerTabHandler('plan_sanitario', () => loadSanitarySchedule());
 registerTabHandler('caravanas', () => loadAnimals());
 registerTabHandler('guias', () => {
   initDispatchForm();
@@ -388,6 +398,11 @@ Object.assign(window, {
   onHealthSupplySelect,
   calculateHealthConsumption,
   submitHealthEvent: (e) => submitHealthEvent(e, refreshData, switchTab),
+  loadSanitarySchedule,
+  setScheduleFilter,
+  submitSanitaryCampaign: (e) => submitSanitaryCampaign(e, refreshData),
+  completeSanitaryCampaign: (id) => completeSanitaryCampaign(id, refreshData),
+  deleteSanitaryCampaign: (id) => deleteSanitaryCampaign(id, refreshData),
 
   // Manga y Conteo
   initMangaInputListeners,
@@ -469,6 +484,7 @@ Object.assign(window, {
   openAnimalWeigh,
   onWeighInputChange,
   submitAnimalWeighing: () => submitAnimalWeighing(refreshData),
+  submitAnimalTreatment,
   openNewAnimalModal,
   submitNewAnimal,
   renderAnimalWeightChart,
@@ -484,6 +500,9 @@ Object.assign(window, {
   scrollToDispatchForm,
   submitDispatchForm: () => submitDispatchForm(refreshData),
   viewDispatchReceipt,
+  toggleDispatchAnimal,
+  selectCleanDispatchAnimals,
+  clearDispatchAnimals,
 
   // Inteligencia y Economía
   loadDashboardIntelligencePreview,

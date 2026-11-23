@@ -1,8 +1,9 @@
 // AgroStock Ganadero - Módulo de Sanidad, Tratamientos y Libro Sanitario Oficial
 import { state } from '../state.js';
-import { healthApi } from '../api.js';
+import { healthApi, healthScheduleApi } from '../api.js';
 import { showToast } from '../utils/helpers.js';
 import { sounds } from '../utils/sound.js';
+import { getActiveRole } from './rbac.js';
 
 export async function loadHealthEvents() {
   try {
@@ -290,5 +291,196 @@ export async function submitHealthEvent(e, refreshCallback, switchTabCallback) {
     if (typeof switchTabCallback === 'function') switchTabCallback('tratamientos');
   } catch (err) {
     showToast(err.message || 'Error al guardar el tratamiento', 'error');
+  }
+}
+
+// ==================== PLAN SANITARIO PREVENTIVO ====================
+
+let scheduleStatusFilter = 'all';
+
+export function populateSanitaryScheduleSelects() {
+  const bSel = document.getElementById('campBatchSelect');
+  if (bSel && state.batches) {
+    bSel.innerHTML = '<option value="">Todo el rodeo activo</option>' +
+      state.batches.map(b => `<option value="${b.id}">${b.name} (${b.head_count} cab)</option>`).join('');
+  }
+  const sSel = document.getElementById('campSupplySelect');
+  if (sSel && state.supplies) {
+    const pharma = state.supplies.filter(s => s.supply_type === 'medicamento' || s.supply_type === 'vacuna');
+    sSel.innerHTML = '<option value="">Sin insumo asociado</option>' +
+      pharma.map(s => `<option value="${s.id}">${s.name} (${s.withdrawal_days || 0}d)</option>`).join('');
+  }
+  const wSel = document.getElementById('campExecWarehouseSelect');
+  if (wSel && state.warehouses) {
+    wSel.innerHTML = '<option value="">No descontar depósito</option>' +
+      state.warehouses.map(w => `<option value="${w.id}">${w.name}</option>`).join('');
+  }
+  const dateInput = document.getElementById('campDate');
+  if (dateInput && !dateInput.value) {
+    dateInput.value = new Date().toISOString().slice(0, 10);
+  }
+}
+
+export async function loadSanitarySchedule() {
+  try {
+    populateSanitaryScheduleSelects();
+    const campaigns = await healthScheduleApi.getAll();
+    state.sanitaryCampaigns = campaigns;
+
+    const overdue = campaigns.filter(c => c.computed_status === 'vencida').length;
+    const upcoming = campaigns.filter(c => c.computed_status === 'proxima').length;
+    const pending = campaigns.filter(c => c.computed_status === 'pendiente').length;
+    const completed = campaigns.filter(c => c.computed_status === 'completada').length;
+
+    const elOver = document.getElementById('scheduleCountOverdue');
+    const elUp = document.getElementById('scheduleCountUpcoming');
+    const elPen = document.getElementById('scheduleCountPending');
+    const elCom = document.getElementById('scheduleCountCompleted');
+    if (elOver) elOver.textContent = overdue;
+    if (elUp) elUp.textContent = upcoming;
+    if (elPen) elPen.textContent = pending;
+    if (elCom) elCom.textContent = completed;
+
+    renderSanitarySchedule();
+  } catch (err) {
+    console.error('Error al cargar calendario sanitario:', err);
+  }
+}
+
+export function setScheduleFilter(status) {
+  scheduleStatusFilter = status;
+  ['all', 'vencida', 'proxima', 'pendiente', 'completada'].forEach(st => {
+    const btn = document.getElementById(`schedFilter-${st}`);
+    if (btn) {
+      btn.className = st === status
+        ? 'px-3 py-1.5 rounded-lg text-xs font-black bg-slate-900 text-white'
+        : 'px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700';
+    }
+  });
+  renderSanitarySchedule();
+}
+
+export function renderSanitarySchedule() {
+  const container = document.getElementById('sanitaryScheduleList');
+  if (!container) return;
+
+  const list = (state.sanitaryCampaigns || []).filter(c =>
+    scheduleStatusFilter === 'all' || c.computed_status === scheduleStatusFilter
+  );
+
+  if (list.length === 0) {
+    container.innerHTML = `<div class="col-span-full p-6 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-400 font-bold text-sm">No hay campañas sanitarias en esta categoría</div>`;
+    return;
+  }
+
+  const canExecute = ['OWNER', 'VET'].includes(getActiveRole());
+  const statusStyles = {
+    vencida: 'border-rose-300 bg-rose-50/70 dark:bg-rose-950/20',
+    proxima: 'border-amber-300 bg-amber-50/70 dark:bg-amber-950/20',
+    pendiente: 'border-slate-200 bg-white dark:bg-slate-900',
+    completada: 'border-emerald-200 bg-emerald-50/40 dark:bg-emerald-950/20 opacity-85'
+  };
+  const badgeStyles = {
+    vencida: 'bg-rose-600 text-white',
+    proxima: 'bg-amber-500 text-slate-950',
+    pendiente: 'bg-sky-100 text-sky-800',
+    completada: 'bg-emerald-600 text-white'
+  };
+  const badgeLabels = {
+    vencida: '⚠️ VENCIDA',
+    proxima: '⏳ PRÓXIMA',
+    pendiente: '📅 PROGRAMADA',
+    completada: '✅ COMPLETADA'
+  };
+
+  container.innerHTML = list.map(c => {
+    const st = c.computed_status || c.status || 'pendiente';
+    const isCompleted = st === 'completada';
+    const daysText = isCompleted
+      ? `Aplicada el ${c.completed_date || '-'}`
+      : (c.days_until_due < 0 ? `Vencida hace ${Math.abs(c.days_until_due)} día(s)` : (c.days_until_due === 0 ? 'Vence HOY' : `Faltan ${c.days_until_due} día(s)`));
+
+    return `
+      <div class="p-4 rounded-2xl border-2 shadow-sm flex flex-col justify-between gap-3 ${statusStyles[st] || statusStyles.pendiente}">
+        <div class="space-y-1.5">
+          <div class="flex items-start justify-between gap-2">
+            <h4 class="font-black text-slate-900 dark:text-white text-base leading-tight">${c.name}</h4>
+            <span class="text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap ${badgeStyles[st] || badgeStyles.pendiente}">
+              ${badgeLabels[st] || st.toUpperCase()}
+            </span>
+          </div>
+          <div class="flex flex-wrap gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400">
+            <span>📌 ${c.campaign_type.toUpperCase()}</span>
+            <span>• 🐄 ${c.batch_name || c.category_name || 'Todo el rodeo'}</span>
+            <span>• 📅 ${c.scheduled_date} (${daysText})</span>
+          </div>
+          <div class="text-xs text-slate-500 dark:text-slate-400 font-medium">
+            💊 ${c.supply_name || 'Sin insumo asignado'} (${c.dose_per_head || 0} ${c.unit_of_measure || 'u'}/cab)
+            ${c.recurrence_days > 0 ? ` • 🔁 Cada ${c.recurrence_days} días` : ''}
+          </div>
+          ${c.notes ? `<p class="text-xs text-slate-500 italic">${c.notes}</p>` : ''}
+        </div>
+        ${canExecute && !isCompleted ? `
+          <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+            <button onclick="window.completeSanitaryCampaign('${c.id}')" class="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs rounded-xl shadow transition">
+              ✅ Ejecutar y Registrar en Libro
+            </button>
+            <button onclick="window.deleteSanitaryCampaign('${c.id}')" class="px-2.5 py-1.5 bg-slate-200 hover:bg-rose-100 text-slate-700 hover:text-rose-700 font-bold text-xs rounded-xl transition" title="Eliminar campaña">
+              🗑️
+            </button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+export async function submitSanitaryCampaign(e, refreshCallback) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  const payload = {
+    name: document.getElementById('campName')?.value.trim(),
+    campaign_type: document.getElementById('campType')?.value,
+    scheduled_date: document.getElementById('campDate')?.value,
+    target_batch_id: document.getElementById('campBatchSelect')?.value || null,
+    supply_id: document.getElementById('campSupplySelect')?.value || null,
+    dose_per_head: parseFloat(document.getElementById('campDose')?.value) || 2.0,
+    recurrence_days: parseInt(document.getElementById('campRecurrence')?.value, 10) || 0
+  };
+  try {
+    await healthScheduleApi.create(payload);
+    sounds.playPositiveChime();
+    showToast('Campaña sanitaria programada', 'success');
+    const nameInput = document.getElementById('campName');
+    if (nameInput) nameInput.value = '';
+    await loadSanitarySchedule();
+    if (typeof refreshCallback === 'function') await refreshCallback();
+  } catch (err) {
+    showToast(err.message || 'Error al programar campaña', 'error');
+  }
+}
+
+export async function completeSanitaryCampaign(id, refreshCallback) {
+  const warehouseId = document.getElementById('campExecWarehouseSelect')?.value || null;
+  try {
+    const res = await healthScheduleApi.complete(id, { warehouse_id: warehouseId });
+    sounds.playPositiveChime();
+    const nextMsg = res.next_scheduled_date ? ` Próxima programada: ${res.next_scheduled_date}.` : '';
+    showToast(`Campaña ejecutada (${res.batches_treated || 0} lote(s) tratados).${nextMsg}`, 'success');
+    await loadSanitarySchedule();
+    await loadHealthEvents();
+    if (typeof refreshCallback === 'function') await refreshCallback();
+  } catch (err) {
+    showToast(err.message || 'Error al ejecutar campaña', 'error');
+  }
+}
+
+export async function deleteSanitaryCampaign(id, refreshCallback) {
+  try {
+    await healthScheduleApi.delete(id);
+    showToast('Campaña eliminada', 'info');
+    await loadSanitarySchedule();
+    if (typeof refreshCallback === 'function') await refreshCallback();
+  } catch (err) {
+    showToast(err.message || 'Error al eliminar campaña', 'error');
   }
 }

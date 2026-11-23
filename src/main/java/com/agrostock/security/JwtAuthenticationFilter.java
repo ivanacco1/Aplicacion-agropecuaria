@@ -40,6 +40,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String token = resolveToken(request);
 
         if (StringUtils.hasText(token) && jwtTokenProvider.validateToken(token)) {
+            if (jwtTokenProvider.isRefreshToken(token)) {
+                SecurityContextHolder.clearContext();
+                filterChain.doFilter(request, response);
+                return;
+            }
             try {
                 UUID userId = jwtTokenProvider.getUserId(token);
                 UUID tenantId = jwtTokenProvider.getTenantId(token);

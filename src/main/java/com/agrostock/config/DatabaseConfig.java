@@ -9,7 +9,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import javax.sql.DataSource;
+import java.time.LocalDate;
 import java.util.Map;
+import java.util.UUID;
 
 @Configuration
 public class DatabaseConfig {
@@ -60,6 +62,129 @@ public class DatabaseConfig {
             client.sql("PRAGMA foreign_keys = ON;").update();
             client.sql("PRAGMA journal_mode = WAL;").query().listOfRows();
 
+            // Tablas troncales del dominio ganadero (garantiza arranque en clon limpio sin ganaderia.db)
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS establishments (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    location TEXT,
+                    total_hectares REAL,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS paddocks (
+                    id TEXT PRIMARY KEY,
+                    establishment_id TEXT NOT NULL REFERENCES establishments(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    hectares REAL NOT NULL,
+                    status TEXT DEFAULT 'en_uso',
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS warehouses (
+                    id TEXT PRIMARY KEY,
+                    establishment_id TEXT NOT NULL REFERENCES establishments(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS livestock_categories (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE,
+                    target_gender TEXT NOT NULL,
+                    average_weight_kg REAL
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS livestock_batches (
+                    id TEXT PRIMARY KEY,
+                    paddock_id TEXT NOT NULL REFERENCES paddocks(id),
+                    category_id TEXT NOT NULL REFERENCES livestock_categories(id),
+                    name TEXT NOT NULL,
+                    head_count INTEGER NOT NULL CHECK (head_count >= 0),
+                    average_weight_kg REAL,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime')),
+                    updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS livestock_movements (
+                    id TEXT PRIMARY KEY,
+                    batch_id TEXT NOT NULL REFERENCES livestock_batches(id) ON DELETE CASCADE,
+                    movement_type TEXT NOT NULL,
+                    quantity INTEGER NOT NULL,
+                    origin_paddock_id TEXT REFERENCES paddocks(id),
+                    destination_paddock_id TEXT REFERENCES paddocks(id),
+                    cause_reason TEXT,
+                    movement_date TEXT DEFAULT (date('now', 'localtime')),
+                    notes TEXT,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS supplies (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    supply_type TEXT NOT NULL,
+                    unit_of_measure TEXT NOT NULL,
+                    min_stock_alert REAL DEFAULT 0,
+                    withdrawal_days INTEGER DEFAULT 0,
+                    unit_cost REAL DEFAULT 0.0,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS supply_stocks (
+                    id TEXT PRIMARY KEY,
+                    warehouse_id TEXT NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+                    supply_id TEXT NOT NULL REFERENCES supplies(id) ON DELETE CASCADE,
+                    batch_code TEXT,
+                    expiration_date TEXT,
+                    current_quantity REAL NOT NULL DEFAULT 0 CHECK (current_quantity >= 0),
+                    updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS supply_movements (
+                    id TEXT PRIMARY KEY,
+                    warehouse_id TEXT NOT NULL REFERENCES warehouses(id),
+                    supply_id TEXT NOT NULL REFERENCES supplies(id),
+                    movement_type TEXT NOT NULL,
+                    quantity REAL NOT NULL,
+                    movement_date TEXT DEFAULT (date('now', 'localtime')),
+                    reference_invoice TEXT,
+                    notes TEXT,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS health_events (
+                    id TEXT PRIMARY KEY,
+                    batch_id TEXT NOT NULL REFERENCES livestock_batches(id) ON DELETE CASCADE,
+                    supply_id TEXT NOT NULL REFERENCES supplies(id),
+                    heads_treated INTEGER NOT NULL,
+                    dose_per_head REAL NOT NULL,
+                    total_consumed REAL NOT NULL,
+                    application_date TEXT DEFAULT (date('now', 'localtime')),
+                    withdrawal_end_date TEXT,
+                    operator_name TEXT,
+                    notes TEXT,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
             client.sql("""
                 CREATE TABLE IF NOT EXISTS individual_animals (
                     id TEXT PRIMARY KEY,
@@ -93,6 +218,9 @@ public class DatabaseConfig {
                     event_date TEXT DEFAULT (date('now', 'localtime')),
                     weight_kg REAL,
                     supply_id TEXT REFERENCES supplies(id),
+                    dose REAL,
+                    withdrawal_end_date TEXT,
+                    warehouse_id TEXT REFERENCES warehouses(id),
                     operator_name TEXT,
                     description TEXT,
                     created_at TEXT DEFAULT (datetime('now', 'localtime'))
@@ -127,6 +255,37 @@ public class DatabaseConfig {
             """).update();
 
             client.sql("""
+                CREATE TABLE IF NOT EXISTS dispatch_note_animals (
+                    id TEXT PRIMARY KEY,
+                    dispatch_note_id TEXT NOT NULL REFERENCES dispatch_notes(id) ON DELETE CASCADE,
+                    animal_id TEXT NOT NULL REFERENCES individual_animals(id),
+                    tag_number TEXT NOT NULL,
+                    weight_kg REAL,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime')),
+                    UNIQUE(dispatch_note_id, animal_id)
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS sanitary_campaigns (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    campaign_type TEXT NOT NULL,
+                    target_batch_id TEXT REFERENCES livestock_batches(id) ON DELETE SET NULL,
+                    target_category_id TEXT REFERENCES livestock_categories(id) ON DELETE SET NULL,
+                    supply_id TEXT REFERENCES supplies(id),
+                    dose_per_head REAL DEFAULT 2.0,
+                    scheduled_date TEXT NOT NULL,
+                    recurrence_days INTEGER DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'pendiente',
+                    completed_date TEXT,
+                    generated_health_event_id TEXT REFERENCES health_events(id) ON DELETE SET NULL,
+                    notes TEXT,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
                 CREATE TABLE IF NOT EXISTS market_prices (
                     category_name TEXT PRIMARY KEY,
                     price_per_kg REAL NOT NULL,
@@ -154,6 +313,9 @@ public class DatabaseConfig {
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN target_weight_kg REAL DEFAULT 420.0").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE supplies ADD COLUMN unit_cost REAL DEFAULT 0.0").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE dispatch_notes ADD COLUMN external_dte_number TEXT").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE animal_events ADD COLUMN dose REAL").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE animal_events ADD COLUMN withdrawal_end_date TEXT").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE animal_events ADD COLUMN warehouse_id TEXT REFERENCES warehouses(id)").update(); } catch (Exception ignored) {}
 
             // Pre-poblar precios de referencia de mercado (Cañuelas / Liniers) si no existen
             try {
@@ -186,9 +348,139 @@ public class DatabaseConfig {
                 client.sql("UPDATE supplies SET unit_cost = 420.0 WHERE name LIKE '%Mineral%' AND (unit_cost IS NULL OR unit_cost = 0)").update();
             } catch (Exception ignored) {}
 
+            // Sembrar datos operativos iniciales si la base de datos SQLite está vacía (clon limpio)
+            try {
+                long estCount = client.sql("SELECT COUNT(*) FROM establishments").query(Long.class).single();
+                if (estCount == 0) {
+                    seedInitialLivestockData(client);
+                }
+            } catch (Exception ignored) {}
+
+            // Sembrar campañas sanitarias preventivas iniciales si no hay ninguna
+            try {
+                long campCount = client.sql("SELECT COUNT(*) FROM sanitary_campaigns").query(Long.class).single();
+                if (campCount == 0) {
+                    seedDefaultSanitaryCampaigns(client);
+                }
+            } catch (Exception ignored) {}
+
         } catch (Exception e) {
             System.err.println("Aviso al configurar SQLite / Esquema: " + e.getMessage());
         }
         return client;
+    }
+
+    private void seedInitialLivestockData(JdbcClient client) {
+        String estId = UUID.randomUUID().toString();
+        client.sql("INSERT INTO establishments (id, name, location, total_hectares) VALUES (?, ?, ?, ?)")
+              .params(estId, "Establecimiento Don Pedro", "Ruta Nac. 5 Km 240, Bs. As.", 1050.0).update();
+
+        String p1 = UUID.randomUUID().toString();
+        String p2 = UUID.randomUUID().toString();
+        String p3 = UUID.randomUUID().toString();
+        String p4 = UUID.randomUUID().toString();
+        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status) VALUES (?, ?, ?, ?, 'en_uso')").params(p1, estId, "Potrero El Bajo", 350.0).update();
+        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status) VALUES (?, ?, ?, ?, 'en_uso')").params(p2, estId, "Potrero El Molino", 220.0).update();
+        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status) VALUES (?, ?, ?, ?, 'en_uso')").params(p3, estId, "Lote Norte", 380.0).update();
+        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status) VALUES (?, ?, ?, ?, 'en_uso')").params(p4, estId, "Corral de Encierre & Feedlot", 100.0).update();
+
+        String w1 = UUID.randomUUID().toString();
+        String w2 = UUID.randomUUID().toString();
+        client.sql("INSERT INTO warehouses (id, establishment_id, name) VALUES (?, ?, ?)").params(w1, estId, "Galpón Principal de Insumos").update();
+        client.sql("INSERT INTO warehouses (id, establishment_id, name) VALUES (?, ?, ?)").params(w2, estId, "Tinglado Forrajero & Silos").update();
+
+        String cVaca = UUID.randomUUID().toString();
+        String cVaq = UUID.randomUUID().toString();
+        String cNovillito = UUID.randomUUID().toString();
+        String cNovillo = UUID.randomUUID().toString();
+        String cTernero = UUID.randomUUID().toString();
+        String cTernera = UUID.randomUUID().toString();
+        String cToro = UUID.randomUUID().toString();
+        client.sql("INSERT INTO livestock_categories (id, name, target_gender, average_weight_kg) VALUES (?, 'Vaca de Cría', 'hembra', 440.0)").params(cVaca).update();
+        client.sql("INSERT INTO livestock_categories (id, name, target_gender, average_weight_kg) VALUES (?, 'Vaquillona', 'hembra', 320.0)").params(cVaq).update();
+        client.sql("INSERT INTO livestock_categories (id, name, target_gender, average_weight_kg) VALUES (?, 'Novillito', 'macho', 280.0)").params(cNovillito).update();
+        client.sql("INSERT INTO livestock_categories (id, name, target_gender, average_weight_kg) VALUES (?, 'Novillo', 'macho', 420.0)").params(cNovillo).update();
+        client.sql("INSERT INTO livestock_categories (id, name, target_gender, average_weight_kg) VALUES (?, 'Ternero', 'macho', 160.0)").params(cTernero).update();
+        client.sql("INSERT INTO livestock_categories (id, name, target_gender, average_weight_kg) VALUES (?, 'Ternera', 'hembra', 150.0)").params(cTernera).update();
+        client.sql("INSERT INTO livestock_categories (id, name, target_gender, average_weight_kg) VALUES (?, 'Toro', 'macho', 750.0)").params(cToro).update();
+
+        String b1 = UUID.randomUUID().toString();
+        String b2 = UUID.randomUUID().toString();
+        String b3 = UUID.randomUUID().toString();
+        String b4 = UUID.randomUUID().toString();
+        String b5 = UUID.randomUUID().toString();
+        insertSeedBatch(client, b1, p1, cVaca, "Rodeo Vacas Aberdeen Angus", 185, 450.0);
+        insertSeedBatch(client, b2, p2, cToro, "Toros Reproductores Plantel", 12, 780.0);
+        insertSeedBatch(client, b3, p2, cVaq, "Vaquillonas para Entore", 65, 335.0);
+        insertSeedBatch(client, b4, p3, cNovillito, "Novillitos Invernada 2026", 140, 290.0);
+        insertSeedBatch(client, b5, p4, cTernero, "Terneros Destetados Lote A", 90, 175.0);
+
+        String sIver = UUID.randomUUID().toString();
+        String sAntic = UUID.randomUUID().toString();
+        String sOxi = UUID.randomUUID().toString();
+        String sRico = UUID.randomUUID().toString();
+        String sRollo = UUID.randomUUID().toString();
+        String sMaiz = UUID.randomUUID().toString();
+        String sMin = UUID.randomUUID().toString();
+        insertSeedSupply(client, sIver, w1, "Ivermectina 1% L.A. (500 ml)", "medicamento", "frascos", 5.0, 35, 18500.0, "L-IV2401", "2027-08-30", 14.0);
+        insertSeedSupply(client, sAntic, w1, "Vacuna Anticarbunclosa (50 dosis)", "vacuna", "frascos", 10.0, 21, 12000.0, "L-AC8892", "2027-04-15", 18.0);
+        insertSeedSupply(client, sOxi, w1, "Oxitetraciclina L.A. 200 (250 ml)", "medicamento", "frascos", 4.0, 28, 15200.0, "L-OXI551", "2026-12-10", 3.0);
+        insertSeedSupply(client, sRico, w1, "Antiparasitario Ricobendazol 10%", "medicamento", "litros", 6.0, 14, 9800.0, "L-RB90", "2027-06-20", 25.0);
+        insertSeedSupply(client, sRollo, w2, "Rollo de Alfalfa Primera Calidad", "alimento", "rollos", 20.0, 0, 35000.0, "L-ROL26", null, 45.0);
+        insertSeedSupply(client, sMaiz, w2, "Maíz Grano Partido a Granel", "alimento", "kg", 5000.0, 0, 195.0, "L-MZ26", null, 18500.0);
+        insertSeedSupply(client, sMin, w2, "Suplemento Mineral Bovina en Bloque", "alimento", "kg", 300.0, 0, 420.0, "L-MIN04", "2028-02-01", 650.0);
+
+        String appliedDate = LocalDate.now().minusDays(5).toString();
+        String endDate = LocalDate.now().plusDays(23).toString();
+        client.sql("""
+            INSERT INTO health_events (id, batch_id, supply_id, heads_treated, dose_per_head, total_consumed, application_date, withdrawal_end_date, operator_name, notes)
+            VALUES (?, ?, ?, 140, 5.0, 700.0, ?, ?, 'Dra. Sofía Martínez (Veterinaria)', 'Tratamiento preventivo respiratorio de entrada')
+        """).params(UUID.randomUUID().toString(), b4, sOxi, appliedDate, endDate).update();
+    }
+
+    private void insertSeedBatch(JdbcClient client, String batchId, String paddockId, String categoryId, String name, int headCount, double avgWeight) {
+        client.sql("INSERT INTO livestock_batches (id, paddock_id, category_id, name, head_count, average_weight_kg) VALUES (?, ?, ?, ?, ?, ?)")
+              .params(batchId, paddockId, categoryId, name, headCount, avgWeight).update();
+        client.sql("INSERT INTO livestock_movements (id, batch_id, movement_type, quantity, destination_paddock_id, notes) VALUES (?, ?, 'ingreso_compra', ?, ?, 'Inventario inicial del establecimiento')")
+              .params(UUID.randomUUID().toString(), batchId, headCount, paddockId).update();
+    }
+
+    private void insertSeedSupply(JdbcClient client, String supplyId, String warehouseId, String name, String type, String uom,
+                                  double minAlert, int withdrawalDays, double unitCost, String batchCode, String expDate, double qty) {
+        client.sql("INSERT INTO supplies (id, name, supply_type, unit_of_measure, min_stock_alert, withdrawal_days, unit_cost) VALUES (?, ?, ?, ?, ?, ?, ?)")
+              .params(supplyId, name, type, uom, minAlert, withdrawalDays, unitCost).update();
+        client.sql("INSERT INTO supply_stocks (id, warehouse_id, supply_id, batch_code, expiration_date, current_quantity) VALUES (?, ?, ?, ?, ?, ?)")
+              .params(UUID.randomUUID().toString(), warehouseId, supplyId, batchCode, expDate, qty).update();
+        client.sql("INSERT INTO supply_movements (id, warehouse_id, supply_id, movement_type, quantity, reference_invoice, notes) VALUES (?, ?, ?, 'ingreso_compra', ?, 'REMITO-001', 'Ingreso inicial a galpón')")
+              .params(UUID.randomUUID().toString(), warehouseId, supplyId, qty).update();
+    }
+
+    private void seedDefaultSanitaryCampaigns(JdbcClient client) {
+        try {
+            String batchId = client.sql("SELECT id FROM livestock_batches WHERE head_count > 0 ORDER BY head_count DESC LIMIT 1")
+                    .query(String.class).optional().orElse(null);
+            String supplyVacId = client.sql("SELECT id FROM supplies WHERE supply_type = 'vacuna' LIMIT 1")
+                    .query(String.class).optional().orElse(null);
+            String supplyParaId = client.sql("SELECT id FROM supplies WHERE name LIKE '%Ivermectina%' OR name LIKE '%Ricobendazol%' LIMIT 1")
+                    .query(String.class).optional().orElse(null);
+
+            if (batchId == null) return;
+
+            LocalDate today = LocalDate.now();
+            client.sql("""
+                INSERT INTO sanitary_campaigns (id, name, campaign_type, target_batch_id, supply_id, dose_per_head, scheduled_date, recurrence_days, status, notes)
+                VALUES (?, ?, 'aftosa', ?, ?, 2.0, ?, 180, 'pendiente', 'Campaña obligatoria SENASA — 2da dosis anual')
+            """).params(UUID.randomUUID().toString(), "Vacunación Antiaftosa Obligatoria", batchId, supplyVacId, today.plusDays(7).toString()).update();
+
+            client.sql("""
+                INSERT INTO sanitary_campaigns (id, name, campaign_type, target_batch_id, supply_id, dose_per_head, scheduled_date, recurrence_days, status, notes)
+                VALUES (?, ?, 'carbunclo', ?, ?, 2.0, ?, 365, 'pendiente', 'Refuerzo anual de Carbunclo Bacteridiano')
+            """).params(UUID.randomUUID().toString(), "Carbunclo Bacteridiano Anual", batchId, supplyVacId, today.minusDays(2).toString()).update();
+
+            client.sql("""
+                INSERT INTO sanitary_campaigns (id, name, campaign_type, target_batch_id, supply_id, dose_per_head, scheduled_date, recurrence_days, status, notes)
+                VALUES (?, ?, 'desparasitacion', ?, ?, 5.0, ?, 90, 'pendiente', 'Control antiparasitario estratégico de rodeo')
+            """).params(UUID.randomUUID().toString(), "Desparasitación Estratégica", batchId, supplyParaId, today.plusDays(25).toString()).update();
+        } catch (Exception ignored) {}
     }
 }

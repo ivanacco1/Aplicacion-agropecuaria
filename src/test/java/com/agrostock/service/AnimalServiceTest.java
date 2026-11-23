@@ -1,6 +1,7 @@
 package com.agrostock.service;
 
 import com.agrostock.dto.AnimalCreate;
+import com.agrostock.dto.AnimalTreatmentCreate;
 import com.agrostock.dto.AnimalWeighing;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,6 +60,9 @@ class AnimalServiceTest {
                 event_date TEXT DEFAULT (date('now', 'localtime')),
                 weight_kg REAL,
                 supply_id TEXT,
+                dose REAL,
+                withdrawal_end_date TEXT,
+                warehouse_id TEXT,
                 operator_name TEXT,
                 description TEXT,
                 created_at TEXT DEFAULT (datetime('now', 'localtime'))
@@ -68,7 +72,10 @@ class AnimalServiceTest {
         jdbcClient.sql("CREATE TABLE livestock_batches (id TEXT PRIMARY KEY, name TEXT, paddock_id TEXT)").update();
         jdbcClient.sql("CREATE TABLE livestock_categories (id TEXT PRIMARY KEY, name TEXT)").update();
         jdbcClient.sql("CREATE TABLE paddocks (id TEXT PRIMARY KEY, name TEXT)").update();
-        jdbcClient.sql("CREATE TABLE supplies (id TEXT PRIMARY KEY, name TEXT)").update();
+        jdbcClient.sql("CREATE TABLE warehouses (id TEXT PRIMARY KEY, name TEXT)").update();
+        jdbcClient.sql("CREATE TABLE supplies (id TEXT PRIMARY KEY, name TEXT, unit_of_measure TEXT DEFAULT 'ml', withdrawal_days INTEGER DEFAULT 0)").update();
+        jdbcClient.sql("CREATE TABLE supply_stocks (id TEXT PRIMARY KEY, warehouse_id TEXT, supply_id TEXT, current_quantity REAL)").update();
+        jdbcClient.sql("CREATE TABLE supply_movements (id TEXT PRIMARY KEY, warehouse_id TEXT, supply_id TEXT, movement_type TEXT, quantity REAL, notes TEXT)").update();
         jdbcClient.sql("CREATE TABLE health_events (id TEXT PRIMARY KEY, batch_id TEXT, supply_id TEXT, application_date TEXT, withdrawal_end_date TEXT)").update();
 
         animalService = new AnimalService(jdbcClient);
@@ -141,5 +148,38 @@ class AnimalServiceTest {
         // Verificar que el animal se actualizó
         Map<String, Object> updatedAnimal = animalService.getAnimalById(animalId);
         assertEquals(325.5, ((Number) updatedAnimal.get("weight_kg")).doubleValue());
+    }
+
+    @Test
+    @DisplayName("Debe registrar tratamiento individual, calcular carencia y descontar stock del depósito")
+    void testRecordTreatment_CalculatesWithdrawalAndDeductsStock() {
+        AnimalCreate dto = new AnimalCreate(
+                "IND-777", null, null, null, "Novillo Tratado", "Angus", "macho",
+                "2024-06-01", 390.0, null, null, "normal", null, null, null, 450.0
+        );
+        Map<String, Object> created = animalService.createAnimal(dto);
+        String animalId = (String) created.get("id");
+
+        jdbcClient.sql("INSERT INTO warehouses (id, name) VALUES ('wh-1', 'Farmacia Central')").update();
+        jdbcClient.sql("INSERT INTO supplies (id, name, unit_of_measure, withdrawal_days) VALUES ('sup-ox', 'Oxitetraciclina LA', 'ml', 28)").update();
+        jdbcClient.sql("INSERT INTO supply_stocks (id, warehouse_id, supply_id, current_quantity) VALUES ('stk-1', 'wh-1', 'sup-ox', 100.0)").update();
+
+        AnimalTreatmentCreate treatment = new AnimalTreatmentCreate(
+                "sup-ox", 10.0, "tratamiento", null, "wh-1", "Dra. Martínez", "Queratoconjuntivitis"
+        );
+
+        Map<String, Object> res = animalService.recordTreatment(animalId, treatment);
+        assertEquals("success", res.get("status"));
+        assertEquals(true, res.get("stock_deducted"));
+        assertEquals(28, ((Number) res.get("withdrawal_days")).intValue());
+        assertNotNull(res.get("withdrawal_end_date"));
+
+        Double remainingStock = jdbcClient.sql("SELECT current_quantity FROM supply_stocks WHERE id = 'stk-1'").query(Double.class).single();
+        assertEquals(90.0, remainingStock, 0.01);
+
+        Map<String, Object> animal = animalService.getAnimalById(animalId);
+        assertEquals(true, animal.get("is_under_withdrawal"));
+        assertEquals("individual", animal.get("withdrawal_source"));
+        assertEquals("Oxitetraciclina LA", animal.get("withdrawal_medicine"));
     }
 }

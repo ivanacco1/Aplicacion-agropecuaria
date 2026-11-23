@@ -13,6 +13,7 @@ services:
       - PORT=8000
       - SPRING_PROFILES_ACTIVE=prod
       - SPRING_DATASOURCE_URL=jdbc:sqlite:/app/data/ganaderia.db
+      - SPRING_DATASOURCE_DRIVER=org.sqlite.JDBC
     volumes:
       # Persistencia de la base de datos fuera del contenedor
       - agrostock_data:/app/data

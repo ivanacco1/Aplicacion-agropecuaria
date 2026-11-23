@@ -77,8 +77,12 @@ public class SecurityConfig {
                 .requestMatchers("/api/billing/**").hasRole("OWNER")
                 .requestMatchers("/api/backup/**").hasRole("OWNER")
 
-                // 4. RBAC - VET: Sanidad, insumos, diagnósticos y aprobación de guías de despacho
+                // 4. RBAC - VET: Sanidad, insumos, tratamientos individuales y aprobación de guías de despacho
                 .requestMatchers("/api/health-events/**").hasAnyRole("OWNER", "VET")
+                .requestMatchers(HttpMethod.POST, "/api/health-schedule", "/api/health-schedule/**").hasAnyRole("OWNER", "VET")
+                .requestMatchers(HttpMethod.PUT, "/api/health-schedule/**").hasAnyRole("OWNER", "VET")
+                .requestMatchers(HttpMethod.DELETE, "/api/health-schedule/**").hasAnyRole("OWNER", "VET")
+                .requestMatchers(HttpMethod.POST, "/api/animals/*/treatments").hasAnyRole("OWNER", "VET")
                 .requestMatchers("/api/supplies/**").hasAnyRole("OWNER", "VET")
                 .requestMatchers(HttpMethod.POST, "/api/dispatches/**").hasAnyRole("OWNER", "VET")
                 .requestMatchers(HttpMethod.PUT, "/api/dispatches/**").hasAnyRole("OWNER", "VET")
@@ -105,6 +109,7 @@ public class SecurityConfig {
 
                 // 7. RBAC - VIEWER / Acceso Lectura General (Todos los roles autenticados)
                 .requestMatchers(HttpMethod.GET, "/api/dispatches/**").hasAnyRole("OWNER", "VET", "FOREMAN", "VIEWER")
+                .requestMatchers(HttpMethod.GET, "/api/health-schedule/**").hasAnyRole("OWNER", "VET", "FOREMAN", "VIEWER")
                 .requestMatchers(HttpMethod.GET, "/api/summary/**").hasAnyRole("OWNER", "VET", "FOREMAN", "VIEWER")
                 .requestMatchers(HttpMethod.GET, "/api/intelligence/**").hasAnyRole("OWNER", "VET", "FOREMAN", "VIEWER")
                 .requestMatchers(HttpMethod.GET, "/api/reports/**").hasAnyRole("OWNER", "VET", "FOREMAN", "VIEWER")
@@ -133,7 +138,7 @@ public class SecurityConfig {
             "https://*.trycloudflare.com"
         ));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Tenant-ID", "Accept", "Origin", "X-Requested-With"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Tenant-ID", "X-Idempotency-Key", "X-Dev-Role", "Accept", "Origin", "X-Requested-With"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

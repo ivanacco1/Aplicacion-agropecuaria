@@ -83,6 +83,30 @@ export async function loadSummary() {
       }
     }
 
+    // Alerta de Calendario Sanitario Preventivo
+    const schedBox = document.getElementById('sanitaryScheduleAlertBox');
+    const schedSummary = document.getElementById('sanitaryScheduleAlertSummary');
+    const schedList = document.getElementById('sanitaryScheduleAlertList');
+    if (schedBox && schedSummary && schedList) {
+      const overdue = data.overdue_campaigns_count || 0;
+      const upcoming = data.upcoming_campaigns_count || 0;
+      if (overdue > 0 || upcoming > 0) {
+        schedBox.classList.remove('hidden');
+        schedSummary.textContent = `${overdue} campaña(s) vencida(s) y ${upcoming} próxima(s) en los siguientes 15 días.`;
+        schedList.innerHTML = (data.sanitary_alerts || []).slice(0, 4).map(a => `
+          <span class="text-xs font-bold px-2.5 py-1 rounded-lg border ${
+            a.computed_status === 'vencida'
+              ? 'bg-rose-100 border-rose-300 text-rose-900'
+              : 'bg-white border-amber-300 text-amber-900'
+          }">
+            ${a.computed_status === 'vencida' ? '⚠️' : '📅'} ${a.name} (${a.scheduled_date})
+          </span>
+        `).join('');
+      } else {
+        schedBox.classList.add('hidden');
+      }
+    }
+
     // Tareas semanales y semáforo
     if (data.calendar_tasks) {
       renderCalendarTasks(data.calendar_tasks);

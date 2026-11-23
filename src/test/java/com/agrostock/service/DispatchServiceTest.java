@@ -11,6 +11,7 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -47,6 +48,27 @@ class DispatchServiceTest {
             )
         """).update();
         jdbcClient.sql("CREATE TABLE livestock_movements (id TEXT PRIMARY KEY, batch_id TEXT, movement_type TEXT, quantity INTEGER, origin_paddock_id TEXT, cause_reason TEXT, notes TEXT)").update();
+        jdbcClient.sql("""
+            CREATE TABLE individual_animals (
+                id TEXT PRIMARY KEY, tag_number TEXT UNIQUE NOT NULL, batch_id TEXT, category_id TEXT,
+                paddock_id TEXT, breed TEXT DEFAULT 'Angus', gender TEXT DEFAULT 'macho',
+                weight_kg REAL DEFAULT 400.0, status TEXT DEFAULT 'activo', updated_at TEXT
+            )
+        """).update();
+        jdbcClient.sql("""
+            CREATE TABLE animal_events (
+                id TEXT PRIMARY KEY, animal_id TEXT NOT NULL, event_type TEXT NOT NULL,
+                event_date TEXT DEFAULT (date('now', 'localtime')), weight_kg REAL,
+                supply_id TEXT, dose REAL, withdrawal_end_date TEXT, warehouse_id TEXT,
+                operator_name TEXT, description TEXT, created_at TEXT DEFAULT (datetime('now', 'localtime'))
+            )
+        """).update();
+        jdbcClient.sql("""
+            CREATE TABLE dispatch_note_animals (
+                id TEXT PRIMARY KEY, dispatch_note_id TEXT NOT NULL, animal_id TEXT NOT NULL,
+                tag_number TEXT NOT NULL, weight_kg REAL, created_at TEXT DEFAULT (datetime('now', 'localtime'))
+            )
+        """).update();
 
         dispatchService = new DispatchService(jdbcClient);
     }
@@ -158,5 +180,75 @@ class DispatchServiceTest {
         assertEquals("Estancia Real del Tenant", receipt.get("establishment_name"));
         assertNotEquals("01.234.0.01234/00", receipt.get("renspa"));
         assertTrue(((String) receipt.get("document_type")).contains("REMITO INTERNO"));
+    }
+
+    @Test
+    @DisplayName("Debe bloquear con HTTP 422 si una caravana individual seleccionada tiene carencia activa")
+    void testCreateDispatch_BlocksWithHttp422WhenIndividualAnimalInWithdrawal() {
+        String batchId = "batch-mixto";
+        LocalDate futureEnd = LocalDate.now().plusDays(12);
+
+        jdbcClient.sql("INSERT INTO livestock_batches (id, name, head_count) VALUES (?, 'Lote Mixto', 10)").param(batchId).update();
+        jdbcClient.sql("INSERT INTO supplies (id, name, supply_type, unit_of_measure, withdrawal_days) VALUES ('sup-ind', 'Oxitetraciclina LA', 'veterinario', 'ml', 28)").update();
+        jdbcClient.sql("INSERT INTO individual_animals (id, tag_number, batch_id, weight_kg, status) VALUES ('an-1', 'AR-001', ?, 440.0, 'activo')").param(batchId).update();
+        jdbcClient.sql("INSERT INTO individual_animals (id, tag_number, batch_id, weight_kg, status) VALUES ('an-2', 'AR-002', ?, 450.0, 'activo')").param(batchId).update();
+        jdbcClient.sql("""
+            INSERT INTO animal_events (id, animal_id, event_type, event_date, supply_id, dose, withdrawal_end_date)
+            VALUES ('ev-1', 'an-1', 'tratamiento', ?, 'sup-ind', 10.0, ?)
+        """).params(LocalDate.now().toString(), futureEnd.toString()).update();
+
+        DispatchCreate blockedDto = new DispatchCreate(
+                "frigorifico", "Frigorífico Swift", "Rosario", "Transp. Sur",
+                "Carlos Chofer", "28123456", "AB123CD", batchId, 2, 445.0,
+                "Capataz", "Intento con caravana en carencia", true, null, List.of("an-1", "an-2")
+        );
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> dispatchService.createDispatch(blockedDto));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getStatusCode());
+        assertTrue(ex.getReason() != null && ex.getReason().contains("AR-001"));
+    }
+
+    @Test
+    @DisplayName("Debe despachar caravanas limpias seleccionadas, marcarlas como vendidas, descontar stock y listarlas en el remito")
+    void testCreateDispatch_WithCleanAnimalIdsUpdatesStatusAndLinksReceipt() {
+        String batchId = "batch-selectivo";
+        LocalDate futureEnd = LocalDate.now().plusDays(12);
+
+        jdbcClient.sql("INSERT INTO livestock_batches (id, name, head_count) VALUES (?, 'Lote Selectivo', 10)").param(batchId).update();
+        jdbcClient.sql("INSERT INTO supplies (id, name, supply_type, unit_of_measure, withdrawal_days) VALUES ('sup-ind', 'Oxitetraciclina LA', 'veterinario', 'ml', 28)").update();
+        jdbcClient.sql("INSERT INTO individual_animals (id, tag_number, batch_id, weight_kg, status) VALUES ('an-1', 'AR-101', ?, 440.0, 'activo')").param(batchId).update();
+        jdbcClient.sql("INSERT INTO individual_animals (id, tag_number, batch_id, weight_kg, status) VALUES ('an-2', 'AR-102', ?, 460.0, 'activo')").param(batchId).update();
+        jdbcClient.sql("""
+            INSERT INTO animal_events (id, animal_id, event_type, event_date, supply_id, dose, withdrawal_end_date)
+            VALUES ('ev-1', 'an-1', 'tratamiento', ?, 'sup-ind', 10.0, ?)
+        """).params(LocalDate.now().toString(), futureEnd.toString()).update();
+
+        // Despachar SOLO la caravana limpia AR-102
+        DispatchCreate cleanDto = new DispatchCreate(
+                "frigorifico", "Frigorífico Rioplatense", "Campana", "Transp. Norte",
+                "Luis Chofer", "31123456", "AD999ZZ", batchId, 1, 0.0,
+                "Capataz", "Carga selectiva limpia", true, "DTE-555", List.of("an-2")
+        );
+
+        Map<String, Object> created = dispatchService.createDispatch(cleanDto);
+        assertEquals("success", created.get("status"));
+        assertEquals(1, ((Number) created.get("head_count")).intValue());
+
+        // Verificar estados de animales y stock del lote
+        String status1 = jdbcClient.sql("SELECT status FROM individual_animals WHERE id = 'an-1'").query(String.class).single();
+        String status2 = jdbcClient.sql("SELECT status FROM individual_animals WHERE id = 'an-2'").query(String.class).single();
+        Integer remainingHeads = jdbcClient.sql("SELECT head_count FROM livestock_batches WHERE id = ?").param(batchId).query(Integer.class).single();
+
+        assertEquals("activo", status1);
+        assertEquals("vendido", status2);
+        assertEquals(9, remainingHeads);
+
+        // Verificar que el remito incluye la caravana embarcada
+        Map<String, Object> receipt = dispatchService.getDispatchById((String) created.get("id"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> animals = (List<Map<String, Object>>) receipt.get("animals");
+        assertNotNull(animals);
+        assertEquals(1, animals.size());
+        assertEquals("AR-102", animals.get(0).get("tag_number"));
     }
 }

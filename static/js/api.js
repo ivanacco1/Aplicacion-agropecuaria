@@ -130,6 +130,27 @@ export const healthApi = {
   })
 };
 
+// ==================== PLAN SANITARIO PREVENTIVO ====================
+export const healthScheduleApi = {
+  getAll: (status = null) => request(status && status !== 'all' ? `/api/health-schedule?status=${encodeURIComponent(status)}` : '/api/health-schedule'),
+  getAlerts: () => request('/api/health-schedule/alerts'),
+  create: (data) => request('/api/health-schedule', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  update: (id, data) => request(`/api/health-schedule/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data)
+  }),
+  complete: (id, payload = {}) => request(`/api/health-schedule/${encodeURIComponent(id)}/complete`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  }),
+  delete: (id) => request(`/api/health-schedule/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  })
+};
+
 // ==================== ANIMALES Y TRAZABILIDAD (CARAVANAS) ====================
 export const animalsApi = {
   getAll: () => request('/api/animals'),
@@ -145,6 +166,10 @@ export const animalsApi = {
   recordWeighing: (animalId, weighData) => request(`/api/animals/${encodeURIComponent(animalId)}/weigh`, {
     method: 'POST',
     body: JSON.stringify(weighData)
+  }),
+  recordTreatment: (animalId, treatmentData) => request(`/api/animals/${encodeURIComponent(animalId)}/treatments`, {
+    method: 'POST',
+    body: JSON.stringify(treatmentData)
   }),
   bulkDelete: (animalIds, deductFromBatch = false) => request('/api/animals/bulk-delete', {
     method: 'POST',
@@ -163,7 +188,14 @@ export const dispatchesApi = {
     method: 'POST',
     body: JSON.stringify(data)
   }),
-  checkWithdrawal: (batchId) => request(`/api/dispatches/check-withdrawal/${encodeURIComponent(batchId)}`)
+  checkWithdrawal: (batchId, animalIds = []) => {
+    const params = new URLSearchParams();
+    if (Array.isArray(animalIds) && animalIds.length > 0) {
+      animalIds.forEach(id => params.append('animal_ids', id));
+    }
+    const qs = params.toString();
+    return request(`/api/dispatches/check-withdrawal/${encodeURIComponent(batchId)}${qs ? '?' + qs : ''}`);
+  }
 };
 
 // ==================== INTELIGENCIA Y PROYECCIONES ====================
@@ -239,6 +271,7 @@ export const api = {
   categories: categoriesApi,
   supplies: suppliesApi,
   health: healthApi,
+  healthSchedule: healthScheduleApi,
   animals: animalsApi,
   dispatches: dispatchesApi,
   intelligence: intelligenceApi,
