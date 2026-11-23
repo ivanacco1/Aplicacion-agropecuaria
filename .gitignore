@@ -1,5 +1,31 @@
+# Compilados Java / Maven
 target/
 *.class
+*.jar
+*.war
+*.ear
+
+# Skills y herramientas de Agentes IA
+.agents/
+.agent/
+.gemini/
+.claude/
+.cursor/
+.unshite/
+
+# Scripts temporales y pruebas de scratch
+scratch/
+
+# Herramientas binarias locales (Maven local y Cloudflared)
+.tools/
+
+# Legado Python / Cachés Python
+app/
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
 
 # Log files
 *.log
@@ -8,6 +34,10 @@ target/
 *.db
 *.db-shm
 *.db-wal
+
+# Variables de entorno locales
+.env
+.env.*
 
 # IDE files
 .idea/
