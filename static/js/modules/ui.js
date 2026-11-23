@@ -6,6 +6,83 @@ import { ROLE_TABS, getActiveRole } from './rbac.js';
 let currentTab = 'dashboard';
 const tabChangeListeners = {};
 
+export const TAB_GROUPS = [
+  {
+    parentTab: 'dashboard',
+    items: [
+      { id: 'dashboard', label: 'Panel General', icon: 'layout-dashboard' },
+      { id: 'graficos', label: 'Gráficos & KPI', icon: 'pie-chart' }
+    ]
+  },
+  {
+    parentTab: 'hacienda',
+    items: [
+      { id: 'hacienda', label: 'Lotes & Vacas', icon: 'layers' },
+      { id: 'croquis', label: 'Croquis 2D', icon: 'map' }
+    ]
+  },
+  {
+    parentTab: 'sanidad',
+    items: [
+      { id: 'sanidad', label: 'Vacunar / Curar', icon: 'syringe' },
+      { id: 'tratamientos', label: 'Libro Sanitario', icon: 'clipboard-list' },
+      { id: 'farmacia', label: 'Comida y Remedios', icon: 'package' }
+    ]
+  },
+  {
+    parentTab: 'guias',
+    items: [
+      { id: 'guias', label: 'Remitos de Carga', icon: 'truck' },
+      { id: 'historial', label: 'Historial', icon: 'file-text' }
+    ]
+  }
+];
+
+const FIELD_TABS = ['manga', 'hacienda', 'croquis', 'caravanas', 'sanidad', 'tratamientos', 'farmacia'];
+
+function getTabGroup(tabName) {
+  return TAB_GROUPS.find(g => g.items.some(item => item.id === tabName)) || null;
+}
+
+function renderContextualSubtabs(tabName, allowedTabs) {
+  const container = document.getElementById('contextualSubtabBar');
+  if (!container) return;
+
+  const group = getTabGroup(tabName);
+  if (!group) {
+    container.classList.add('hidden');
+    container.innerHTML = '';
+    return;
+  }
+
+  const visibleItems = group.items.filter(item => allowedTabs.includes(item.id));
+  if (visibleItems.length <= 1) {
+    container.classList.add('hidden');
+    container.innerHTML = '';
+    return;
+  }
+
+  container.classList.remove('hidden');
+  container.innerHTML = `
+    <div class="subtab-bar" role="tablist" aria-label="Subsecciones">
+      ${visibleItems.map(item => {
+        const isActive = item.id === tabName;
+        return `
+          <button
+            type="button"
+            role="tab"
+            aria-selected="${isActive ? 'true' : 'false'}"
+            onclick="switchTab('${item.id}')"
+            class="subtab-pill ${isActive ? 'active' : ''}">
+            <i data-lucide="${item.icon}" class="w-3.5 h-3.5"></i>
+            <span>${item.label}</span>
+          </button>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
 /**
  * Registra una función que se ejecutará cuando el usuario active una pestaña específica
  * @param {string} tabName 
@@ -25,20 +102,40 @@ export function getCurrentTab() {
 }
 
 /**
- * Conmuta la vista activa verificando permisos RBAC y actualizando la interfaz
+ * Conmuta la vista activa verificando permisos RBAC, sub-pestañas y URL hash
  * @param {string} tabName 
+ * @param {{ skipHash?: boolean }} [options]
  */
-export function switchTab(tabName) {
+export function switchTab(tabName, options = {}) {
   const activeUserRole = getActiveRole();
   const allowedTabs = ROLE_TABS[activeUserRole] || ROLE_TABS.OWNER;
 
-  if (!allowedTabs.includes(tabName)) {
-    console.warn(`[RBAC] Acceso no autorizado a pestaña '${tabName}' para el rol ${activeUserRole}`);
-    showToast(`Tu rol actual (${activeUserRole}) no tiene acceso a esta sección`, 'warning');
-    return;
+  let resolvedTab = tabName;
+  if (!allowedTabs.includes(resolvedTab)) {
+    const group = getTabGroup(resolvedTab);
+    const allowedSibling = group ? group.items.find(item => allowedTabs.includes(item.id)) : null;
+    if (allowedSibling) {
+      resolvedTab = allowedSibling.id;
+    } else {
+      console.warn(`[RBAC] Acceso no autorizado a pestaña '${tabName}' para el rol ${activeUserRole}`);
+      showToast(`Tu rol actual (${activeUserRole}) no tiene acceso a esta sección`, 'warning');
+      return;
+    }
   }
 
-  currentTab = tabName;
+  currentTab = resolvedTab;
+
+  // Actualizar URL hash para habilitar botón Atrás y enlaces directos
+  if (!options.skipHash && typeof window !== 'undefined' && window.location) {
+    const desiredHash = `#${resolvedTab}`;
+    if (window.location.hash !== desiredHash) {
+      try {
+        window.history.pushState(null, '', desiredHash);
+      } catch (_) {
+        window.location.hash = desiredHash;
+      }
+    }
+  }
 
   // Ocultar todas las vistas
   document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
@@ -47,6 +144,7 @@ export function switchTab(tabName) {
   document.querySelectorAll('.sidebar-nav-item').forEach(el => {
     el.classList.remove('bg-slate-100', 'dark:bg-slate-800', 'text-slate-900', 'dark:text-white', 'font-semibold', 'bg-emerald-500/10', 'text-emerald-600', 'dark:text-emerald-400', 'font-bold', 'border-r-4', 'border-emerald-500');
     el.classList.add('text-slate-600', 'dark:text-slate-300');
+    el.removeAttribute('aria-current');
     const icon = el.querySelector('i');
     if (icon) {
       icon.classList.remove('text-slate-900', 'dark:text-white', 'text-emerald-500');
@@ -58,6 +156,7 @@ export function switchTab(tabName) {
   document.querySelectorAll('.mobile-bottom-nav-item').forEach(el => {
     el.classList.remove('text-slate-900', 'dark:text-white', 'text-emerald-600', 'dark:text-emerald-400', 'font-bold');
     el.classList.add('text-slate-500', 'dark:text-slate-400');
+    el.removeAttribute('aria-current');
   });
 
   // Retrocompatibilidad con .nav-tab
@@ -66,14 +165,18 @@ export function switchTab(tabName) {
     el.classList.add('border-transparent', 'text-slate-400');
   });
 
-  const targetView = document.getElementById(`view-${tabName}`);
-  const targetTab = document.getElementById(`tab-${tabName}`);
-  const targetMobileTab = document.getElementById(`mobile-tab-${tabName}`);
+  const group = getTabGroup(resolvedTab);
+  const parentTabId = group ? group.parentTab : resolvedTab;
+
+  const targetView = document.getElementById(`view-${resolvedTab}`);
+  const targetTab = document.getElementById(`tab-${resolvedTab}`) || document.getElementById(`tab-${parentTabId}`);
+  const targetMobileTab = document.getElementById(`mobile-tab-${resolvedTab}`) || document.getElementById(`mobile-tab-${parentTabId}`);
 
   if (targetView) targetView.classList.remove('hidden');
   if (targetTab) {
     targetTab.classList.add('bg-slate-100', 'dark:bg-slate-800', 'text-slate-900', 'dark:text-white', 'font-semibold');
     targetTab.classList.remove('text-slate-600', 'dark:text-slate-300');
+    targetTab.setAttribute('aria-current', 'page');
     const icon = targetTab.querySelector('i');
     if (icon) {
       icon.classList.remove('text-slate-400', 'dark:text-slate-500');
@@ -81,29 +184,33 @@ export function switchTab(tabName) {
     }
   }
   if (targetMobileTab) {
-    targetMobileTab.classList.add('text-slate-900', 'dark:text-white', 'font-bold');
+    targetMobileTab.classList.add('text-emerald-600', 'dark:text-emerald-400', 'font-bold');
     targetMobileTab.classList.remove('text-slate-500', 'dark:text-slate-400');
+    targetMobileTab.setAttribute('aria-current', 'page');
   }
+
+  // Renderizar barra de sub-pestañas si la vista pertenece a un grupo consolidado
+  renderContextualSubtabs(resolvedTab, allowedTabs);
 
   // Actualizar Breadcrumb del Encabezado
   const breadcrumbEl = document.getElementById('currentViewBreadcrumb');
   const tabTitles = {
     dashboard: 'Inicio / Panel General',
-    inteligencia: '🧠 Motor de Decisión & IA Faena',
-    finanzas: '💰 Finanzas & Margen Bruto Ganadero',
-    manga: '🤠 Manga / Conteo Rápido',
-    croquis: '🗺️ Esquema / Croquis 2D',
-    graficos: '📊 Gráficos & Estadísticas',
-    hacienda: '🐄 Mis Vacas & Lotes',
-    farmacia: '📦 Comida y Remedios',
-    sanidad: '💉 Sanidad: Vacunar / Curar',
-    tratamientos: '📋 Libro Sanitario',
-    caravanas: '🏷️ Caravanas & Trazabilidad',
-    guias: '🚚 Guía de Carga (DTA)',
-    historial: '📜 Historial de Eventos'
+    inteligencia: 'Alertas & Pesajes (GDP)',
+    finanzas: 'Finanzas & Margen Bruto',
+    manga: 'Manga Táctil',
+    croquis: 'Hacienda / Croquis 2D',
+    graficos: 'Inicio / Gráficos & KPI',
+    hacienda: 'Hacienda & Potreros',
+    farmacia: 'Sanidad / Comida y Remedios',
+    sanidad: 'Sanidad / Vacunar y Curar',
+    tratamientos: 'Sanidad / Libro Sanitario',
+    caravanas: 'Caravanas & Animales',
+    guias: 'Remitos de Carga',
+    historial: 'Remitos / Historial de Eventos'
   };
-  if (breadcrumbEl && tabTitles[tabName]) {
-    breadcrumbEl.textContent = tabTitles[tabName];
+  if (breadcrumbEl && tabTitles[resolvedTab]) {
+    breadcrumbEl.textContent = tabTitles[resolvedTab];
   }
 
   // Cerrar sidebar móvil si estaba abierto
@@ -114,12 +221,33 @@ export function switchTab(tabName) {
   if (mainEl) mainEl.scrollTop = 0;
 
   // Ejecutar hook de pestaña si fue registrado
-  if (typeof tabChangeListeners[tabName] === 'function') {
-    tabChangeListeners[tabName]();
+  if (typeof tabChangeListeners[resolvedTab] === 'function') {
+    tabChangeListeners[resolvedTab]();
   }
 
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
+  }
+}
+
+export function initHashRouting() {
+  const applyFromHash = () => {
+    const raw = (window.location.hash || '').replace(/^#/, '').trim();
+    if (!raw) return;
+    const exists = document.getElementById(`view-${raw}`);
+    if (exists && raw !== currentTab) {
+      switchTab(raw, { skipHash: true });
+    }
+  };
+
+  window.addEventListener('hashchange', applyFromHash);
+  window.addEventListener('popstate', applyFromHash);
+
+  const initialHash = (window.location.hash || '').replace(/^#/, '').trim();
+  if (initialHash && document.getElementById(`view-${initialHash}`)) {
+    switchTab(initialHash, { skipHash: true });
+  } else {
+    switchTab(currentTab || 'dashboard', { skipHash: true });
   }
 }
 
@@ -151,19 +279,19 @@ export function closeMobileSidebar() {
 export const commandPaletteItems = [
   { id: 'dashboard', title: 'Inicio / Panel General', category: 'Navegación', icon: 'layout-dashboard', action: () => switchTab('dashboard') },
   { id: 'manga', title: 'Manga (Conteo Rápido de Corral)', category: 'Campo', icon: 'smartphone', action: () => switchTab('manga') },
-  { id: 'croquis', title: 'Esquema y Croquis 2D de Potreros', category: 'Campo', icon: 'map', action: () => switchTab('croquis') },
-  { id: 'hacienda', title: 'Mis Vacas y Lotes de Hacienda', category: 'Campo', icon: 'layers', action: () => switchTab('hacienda') },
+  { id: 'hacienda', title: 'Mis Vacas, Lotes y Potreros', category: 'Campo', icon: 'layers', action: () => switchTab('hacienda') },
   { id: 'caravanas', title: 'Caravanas & Trazabilidad Individual', category: 'Campo', icon: 'tag', action: () => switchTab('caravanas') },
   { id: 'new_animal', title: '+ Registrar Nueva Caravana', category: 'Acción', icon: 'plus-circle', action: () => { switchTab('caravanas'); if (window.openNewAnimalModal) window.openNewAnimalModal(); } },
   { id: 'sanidad', title: 'Vacunar o Curar Animales', category: 'Sanidad', icon: 'syringe', action: () => switchTab('sanidad') },
   { id: 'tratamientos', title: 'Libro Sanitario y Períodos de Carencia', category: 'Sanidad', icon: 'clipboard-list', action: () => switchTab('tratamientos') },
   { id: 'farmacia', title: 'Inventario de Comida y Remedios', category: 'Stock', icon: 'package', action: () => switchTab('farmacia') },
-  { id: 'guias', title: 'Confeccionar Guía de Carga (DTA / Remito)', category: 'Logística', icon: 'truck', action: () => switchTab('guias') },
+  { id: 'guias', title: 'Emitir Remito Interno de Carga / Pre-Despacho', category: 'Logística', icon: 'truck', action: () => switchTab('guias') },
   { id: 'graficos', title: 'Gráficos y Estadísticas del Rodeo', category: 'Reportes', icon: 'pie-chart', action: () => switchTab('graficos') },
   { id: 'historial', title: 'Historial de Movimientos y Eventos', category: 'Auditoría', icon: 'file-text', action: () => switchTab('historial') },
   { id: 'excel', title: 'Descargar Planilla Oficial de Hacienda en Excel', category: 'Exportar', icon: 'file-spreadsheet', action: () => { if (window.downloadExcelReport) window.downloadExcelReport(); } },
   { id: 'backup', title: 'Descargar Copia de Seguridad Completa (.db)', category: 'Sistema', icon: 'hard-drive-download', action: () => { if (window.downloadBackupDb) window.downloadBackupDb(); } },
   { id: 'settings', title: 'Configuración del Establecimiento / Estancia', category: 'Ajustes', icon: 'settings', action: () => { if (window.openSettingsModal) window.openSettingsModal(); } },
+  { id: 'field_mode', title: 'Alternar Modo Campo (Interfaz Simplificada de Corral)', category: 'Ajustes', icon: 'tractor', action: () => toggleFieldMode() },
   { id: 'theme', title: 'Cambiar Modo Nocturno / Claro', category: 'Ajustes', icon: 'moon', action: () => toggleTheme() }
 ];
 
@@ -255,6 +383,29 @@ export function initTheme() {
   if (isSolar) {
     document.documentElement.classList.add('solar-mode');
   }
+
+  const isFieldMode = localStorage.getItem('agrostock_field_mode') === 'true';
+  if (isFieldMode) {
+    document.documentElement.classList.add('field-mode');
+    const fieldBtn = document.getElementById('fieldModeToggleBtn');
+    if (fieldBtn) fieldBtn.setAttribute('aria-pressed', 'true');
+  }
+}
+
+export function toggleFieldMode() {
+  const isField = document.documentElement.classList.toggle('field-mode');
+  localStorage.setItem('agrostock_field_mode', isField ? 'true' : 'false');
+  const fieldBtn = document.getElementById('fieldModeToggleBtn');
+  if (fieldBtn) fieldBtn.setAttribute('aria-pressed', isField ? 'true' : 'false');
+
+  if (isField && !FIELD_TABS.includes(currentTab)) {
+    const allowedTabs = ROLE_TABS[getActiveRole()] || ROLE_TABS.OWNER;
+    const target = FIELD_TABS.find(t => allowedTabs.includes(t));
+    if (target) switchTab(target);
+  }
+
+  hapticFeedback('success');
+  showToast(isField ? 'Modo Campo activado (interfaz simplificada de corral)' : 'Modo Backoffice completo restaurado', 'info');
 }
 
 export function toggleTheme(onThemeChangeCallback) {
@@ -276,7 +427,7 @@ export function applyThemeUI(theme) {
   const icon = document.getElementById('themeToggleIcon');
   const text = document.getElementById('themeToggleText');
   const btn = document.getElementById('themeToggleBtn');
-  if (icon) icon.textContent = isDark ? '☀️' : '🌙';
+  if (icon) { icon.innerHTML = isDark ? '<i data-lucide="sun" class="w-4 h-4 text-amber-500"></i>' : '<i data-lucide="moon" class="w-4 h-4 text-slate-400"></i>'; if (window.lucide) lucide.createIcons(); }
   if (text) text.textContent = isDark ? 'Día' : 'Noche';
   if (btn) btn.title = isDark ? 'Cambiar a Modo Día / Claro' : 'Cambiar a Modo Nocturno / Oscuro';
 }
@@ -404,25 +555,44 @@ export function openShortcutsModal() {
 }
 
 // ==================== SERVICE WORKER & ESTADO DE CONEXIÓN ====================
+import { syncOfflineQueue, updatePendingSyncBadge } from '../utils/offlineQueue.js';
 
-export function initServiceWorker() {
+export function initServiceWorker(onSyncedCallback) {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/static/sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'SYNC_OFFLINE_OUTBOX') {
+        syncOfflineQueue(onSyncedCallback);
+      }
+    });
   }
 }
 
-export function initOnlineListener() {
+export function initOnlineListener(onSyncedCallback) {
   const badge = document.getElementById('connectionBadge');
+  const sidebarDot = document.getElementById('sidebarConnectionDot');
+  const sidebarText = document.getElementById('sidebarConnectionText');
+
   function update() {
-    if (!badge) return;
     if (navigator.onLine) {
-      badge.className = "hidden sm:inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30";
-      badge.innerHTML = '<span class="w-2.5 h-2.5 mr-2 bg-emerald-400 rounded-full animate-pulse"></span> Conectado';
+      if (badge) {
+        badge.className = "hidden sm:inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30";
+        badge.innerHTML = '<span class="w-2.5 h-2.5 mr-2 bg-emerald-400 rounded-full animate-pulse"></span> Conectado';
+      }
+      if (sidebarDot) sidebarDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+      if (sidebarText) sidebarText.textContent = 'Conectado';
+      syncOfflineQueue(onSyncedCallback);
     } else {
-      badge.className = "hidden sm:inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30";
-      badge.innerHTML = '<span class="w-2.5 h-2.5 mr-2 bg-amber-400 rounded-full"></span> Sin Conexión';
+      if (badge) {
+        badge.className = "hidden sm:inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30";
+        badge.innerHTML = '<span class="w-2.5 h-2.5 mr-2 bg-amber-400 rounded-full"></span> Sin Conexión';
+      }
+      if (sidebarDot) sidebarDot.className = 'w-2 h-2 rounded-full bg-amber-500';
+      if (sidebarText) sidebarText.textContent = 'Modo Offline';
     }
   }
   window.addEventListener('online', update);
   window.addEventListener('offline', update);
+  update();
+  updatePendingSyncBadge();
 }

@@ -3,6 +3,7 @@ package com.agrostock.controller;
 import com.agrostock.dto.BatchCreate;
 import com.agrostock.dto.BatchMovementRequest;
 import com.agrostock.dto.BatchUpdate;
+import com.agrostock.dto.CollectiveWeighingRequest;
 import com.agrostock.dto.PaddockCreate;
 import com.agrostock.dto.QuickCounterUpdate;
 import com.agrostock.service.LivestockService;
@@ -50,6 +51,13 @@ public class LivestockController {
     @PostMapping("/batches/move")
     public Map<String, Object> moveBatch(@RequestBody BatchMovementRequest m) {
         return livestockService.processMovement(m);
+    }
+
+    @PostMapping("/batches/{id}/collective-weigh")
+    public Map<String, Object> collectiveWeighBatch(
+            @PathVariable String id,
+            @RequestBody CollectiveWeighingRequest req) {
+        return livestockService.recordCollectiveWeighing(id, req);
     }
 
     // Potreros y Ubicaciones

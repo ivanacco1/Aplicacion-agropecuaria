@@ -17,6 +17,7 @@ import { api } from './api.js';
 import {
   switchTab,
   getCurrentTab,
+  initHashRouting,
   toggleMobileSidebar,
   closeMobileSidebar,
   openCommandPalette,
@@ -27,6 +28,7 @@ import {
   initTheme,
   toggleTheme,
   toggleSolarMode,
+  toggleFieldMode,
   initKeyboardShortcuts,
   openShortcutsModal,
   initServiceWorker,
@@ -100,8 +102,12 @@ import {
   updateMovePaddockPreview,
   confirmMovePaddock,
   openSaleModal,
-  confirmSale
+  confirmSale,
+  openCollectiveWeighModal,
+  updateCollectiveWeighPreview,
+  confirmCollectiveWeigh
 } from './modules/manga.js';
+import { syncOfflineQueue } from './utils/offlineQueue.js';
 
 import {
   loadPaddocks,
@@ -193,7 +199,10 @@ import {
   filterIntelAnimals,
   loadEconomicsData,
   saveMarketPrice,
-  openBatchMoveModalByName
+  openBatchMoveModalByName,
+  submitBatchExpense,
+  deleteBatchExpense,
+  onShrinkageChange
 } from './modules/economics.js';
 
 import {
@@ -342,6 +351,7 @@ Object.assign(window, {
   initTheme,
   toggleTheme: () => toggleTheme(theme => { if (state.summary) renderDashboardCharts(state.summary); }),
   toggleSolarMode,
+  toggleFieldMode,
   openShortcutsModal,
 
   // RBAC y Multi-tenant
@@ -484,6 +494,15 @@ Object.assign(window, {
   loadEconomicsData,
   saveMarketPrice,
   openBatchMoveModalByName,
+  submitBatchExpense,
+  deleteBatchExpense,
+  onShrinkageChange,
+
+  // Pesadas Colectivas y Cola Offline
+  openCollectiveWeighModal,
+  updateCollectiveWeighPreview,
+  confirmCollectiveWeigh: () => confirmCollectiveWeigh(refreshData),
+  syncOfflineQueue: () => syncOfflineQueue(refreshData),
 
   // Reportes y Ajustes
   loadSummary,
@@ -512,13 +531,14 @@ Object.assign(window, {
 // ==================== INICIALIZACIÓN DE LA APLICACIÓN ====================
 
 document.addEventListener('DOMContentLoaded', () => {
-  initServiceWorker();
-  initOnlineListener();
+  initServiceWorker(refreshData);
+  initOnlineListener(refreshData);
   initTheme();
   initKeyboardShortcuts();
   loadEstanciaSettings();
   initMangaInputListeners();
   initRBACUI(switchTab);
+  initHashRouting();
   initAuth(refreshData);
   updateSoundButtonUI();
   refreshData();

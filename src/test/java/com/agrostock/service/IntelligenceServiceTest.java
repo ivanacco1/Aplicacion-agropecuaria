@@ -132,4 +132,54 @@ class IntelligenceServiceTest {
         assertEquals("Potrero Descansado", firstRec.get("destination_paddock"));
         assertEquals(95, ((Number) firstRec.get("destination_score")).intValue());
     }
+
+    @Test
+    @DisplayName("Debe devolver INSUFFICIENT_DATA cuando un animal tiene menos de 2 pesajes reales")
+    void testSlaughterProjections_InsufficientDataWithoutTwoWeighings() {
+        jdbcClient.sql("""
+            INSERT INTO individual_animals (id, tag_number, weight_kg, target_weight_kg, status)
+            VALUES ('anim-nodata', 'TAG-NODATA', 310.0, 420.0, 'activo')
+        """).update();
+
+        Map<String, Object> result = intelligenceService.getSlaughterProjections();
+        List<Map<String, Object>> projs = (List<Map<String, Object>>) result.get("projections");
+        assertEquals(1, projs.size());
+        Map<String, Object> p = projs.get(0);
+
+        assertEquals("INSUFFICIENT_DATA", p.get("status_code"));
+        assertNull(p.get("gdp_kg_day"));
+        assertNull(p.get("days_to_slaughter"));
+        assertNull(p.get("projected_slaughter_date"));
+    }
+
+    @Test
+    @DisplayName("auditDispatchTroup no debe sugerir sustitutos provenientes de lotes con carencia activa")
+    void testAuditDispatchTroup_ExcludesSubstitutesWithActiveWithdrawal() {
+        LocalDate today = LocalDate.now();
+        jdbcClient.sql("INSERT INTO paddocks (id, name, hectares, status) VALUES ('p1', 'Potrero 1', 50.0, 'en_uso')").update();
+        jdbcClient.sql("INSERT INTO paddocks (id, name, hectares, status) VALUES ('p2', 'Potrero 2', 50.0, 'en_uso')").update();
+        jdbcClient.sql("INSERT INTO paddocks (id, name, hectares, status) VALUES ('p3', 'Potrero 3', 50.0, 'en_uso')").update();
+        jdbcClient.sql("INSERT INTO livestock_categories (id, name) VALUES ('c1', 'Novillo')").update();
+        jdbcClient.sql("INSERT INTO supplies (id, name, withdrawal_days) VALUES ('s1', 'Ivermectina', 35)").update();
+
+        // Lote bloqueado (b1), Lote sustituto TAMBIÉN en carencia (b2), Lote sustituto LIMPIO (b3)
+        jdbcClient.sql("INSERT INTO livestock_batches (id, paddock_id, category_id, name, head_count) VALUES ('b1', 'p1', 'c1', 'Lote Bloqueado', 10)").update();
+        jdbcClient.sql("INSERT INTO livestock_batches (id, paddock_id, category_id, name, head_count) VALUES ('b2', 'p2', 'c1', 'Lote Tambien Medicado', 10)").update();
+        jdbcClient.sql("INSERT INTO livestock_batches (id, paddock_id, category_id, name, head_count) VALUES ('b3', 'p3', 'c1', 'Lote Limpio', 10)").update();
+
+        jdbcClient.sql("INSERT INTO health_events (id, batch_id, supply_id, application_date, withdrawal_end_date, heads_treated) VALUES ('h1', 'b1', 's1', ?, ?, 10)")
+                .params(today.minusDays(5).toString(), today.plusDays(20).toString()).update();
+        jdbcClient.sql("INSERT INTO health_events (id, batch_id, supply_id, application_date, withdrawal_end_date, heads_treated) VALUES ('h2', 'b2', 's1', ?, ?, 10)")
+                .params(today.minusDays(2).toString(), today.plusDays(25).toString()).update();
+
+        jdbcClient.sql("INSERT INTO individual_animals (id, tag_number, batch_id, category_id, weight_kg, status) VALUES ('a1', 'TAG-1', 'b1', 'c1', 420.0, 'activo')").update();
+        jdbcClient.sql("INSERT INTO individual_animals (id, tag_number, batch_id, category_id, weight_kg, status) VALUES ('a2', 'TAG-SICK-SUB', 'b2', 'c1', 430.0, 'activo')").update();
+        jdbcClient.sql("INSERT INTO individual_animals (id, tag_number, batch_id, category_id, weight_kg, status) VALUES ('a3', 'TAG-CLEAN-SUB', 'b3', 'c1', 435.0, 'activo')").update();
+
+        Map<String, Object> audit = intelligenceService.auditDispatchTroup("b1");
+        assertEquals(true, audit.get("has_active_withdrawal"));
+        List<Map<String, Object>> substitutes = (List<Map<String, Object>>) audit.get("suggested_clean_substitutes");
+        assertEquals(1, substitutes.size());
+        assertEquals("TAG-CLEAN-SUB", substitutes.get(0).get("tag_number"));
+    }
 }

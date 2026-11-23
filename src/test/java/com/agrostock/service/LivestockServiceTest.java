@@ -3,6 +3,7 @@ package com.agrostock.service;
 import com.agrostock.dto.BatchCreate;
 import com.agrostock.dto.BatchMovementRequest;
 import com.agrostock.dto.BatchUpdate;
+import com.agrostock.dto.CollectiveWeighingRequest;
 import com.agrostock.dto.PaddockCreate;
 import com.agrostock.dto.QuickCounterUpdate;
 import org.junit.jupiter.api.AfterEach;
@@ -244,5 +245,26 @@ class LivestockServiceTest {
 
         List<Map<String, Object>> paddocks = livestockService.getAllPaddocks();
         assertEquals(3, paddocks.size());
+    }
+
+    @Test
+    @DisplayName("Debe registrar pesada colectiva de lote y recalcular peso promedio automáticamente")
+    void testRecordCollectiveWeighing() {
+        BatchCreate createDto = new BatchCreate("Lote Novillos Balanza", "p-1", "cat-1", 40, 320.0);
+        Map<String, Object> created = livestockService.createBatch(createDto);
+        String batchId = (String) created.get("id");
+
+        CollectiveWeighingRequest req = new CollectiveWeighingRequest(15400.0, 40, "Pesada en báscula de tropa");
+        Map<String, Object> res = livestockService.recordCollectiveWeighing(batchId, req);
+
+        assertEquals("success", res.get("status"));
+        assertEquals(385.0, ((Number) res.get("new_avg_weight_kg")).doubleValue());
+        assertEquals(320.0, ((Number) res.get("previous_avg_weight_kg")).doubleValue());
+
+        List<Map<String, Object>> batches = livestockService.getAllBatches();
+        assertEquals(385.0, ((Number) batches.get(0).get("average_weight_kg")).doubleValue());
+
+        List<Map<String, Object>> history = livestockService.getHistoryMovements(10);
+        assertTrue(history.stream().anyMatch(h -> "pesaje_colectivo".equals(h.get("movement_type"))));
     }
 }

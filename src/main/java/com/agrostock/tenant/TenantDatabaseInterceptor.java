@@ -3,38 +3,39 @@ package com.agrostock.tenant;
 import org.springframework.stereotype.Component;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.UUID;
 
 /**
  * Utilidad de enlace de sesión para PostgreSQL Row Level Security (RLS).
- * Ejecuta 'SET LOCAL app.current_tenant_id = ...' en la conexión JDBC
- * garantizando que el motor de PostgreSQL filtre físicamente las filas por estancia.
+ * Ejecuta de forma parametrizada: SELECT set_config('app.current_tenant_id', ?, true)
+ * (is_local = true) garantizando aislamiento transaccional seguro en pools HikariCP.
  */
 @Component
 public class TenantDatabaseInterceptor {
 
     /**
-     * Aplica el tenant_id actual del contexto a la conexión de base de datos activa.
-     * En SQLite es no-operativo (ignora de forma segura el comando PostgreSQL).
+     * Aplica el tenant_id actual del contexto a la conexión PostgreSQL activa.
+     * En SQLite es no-operativo de forma segura.
      */
     public void applyTenantToConnection(Connection connection) {
         UUID currentTenant = TenantContext.getTenantId();
-        if (currentTenant == null) {
+        if (currentTenant == null || connection == null) {
             return;
         }
 
         try {
             String dbProductName = connection.getMetaData().getDatabaseProductName();
             if (dbProductName != null && dbProductName.toLowerCase().contains("postgres")) {
-                try (Statement stmt = connection.createStatement()) {
-                    stmt.execute("SET LOCAL app.current_tenant_id = '" + currentTenant + "'");
+                try (PreparedStatement ps = connection.prepareStatement(
+                        "SELECT set_config('app.current_tenant_id', ?, true)")) {
+                    ps.setString(1, currentTenant.toString());
+                    ps.execute();
                 }
             }
         } catch (SQLException e) {
-            // Log de advertencia sin interrumpir flujo si la base no soporta la variable de sesión
-            System.err.println("Advertencia configurando tenant de sesión PostgreSQL: " + e.getMessage());
+            throw new IllegalStateException("Fallo crítico configurando contexto RLS PostgreSQL para tenant " + currentTenant, e);
         }
     }
 }

@@ -84,22 +84,22 @@ export function updateRoleBadgeUI() {
   switch (activeUserRole) {
     case 'OWNER':
       pill.className += 'badge-role-owner';
-      icon.textContent = '👑';
+      icon.innerHTML = '<i data-lucide="crown" class="w-3.5 h-3.5 text-amber-500"></i>'; if (window.lucide) lucide.createIcons();
       text.textContent = 'OWNER';
       break;
     case 'VET':
       pill.className += 'badge-role-vet';
-      icon.textContent = '🩺';
+      icon.innerHTML = '<i data-lucide="stethoscope" class="w-3.5 h-3.5 text-emerald-500"></i>'; if (window.lucide) lucide.createIcons();
       text.textContent = 'VET';
       break;
     case 'FOREMAN':
       pill.className += 'badge-role-foreman';
-      icon.textContent = '🤠';
+      icon.innerHTML = '<i data-lucide="compass" class="w-3.5 h-3.5 text-amber-500"></i>'; if (window.lucide) lucide.createIcons();
       text.textContent = 'FOREMAN';
       break;
     case 'VIEWER':
       pill.className += 'badge-role-viewer';
-      icon.textContent = '📊';
+      icon.innerHTML = '<i data-lucide="bar-chart-2" class="w-3.5 h-3.5 text-purple-500"></i>'; if (window.lucide) lucide.createIcons();
       text.textContent = 'VIEWER';
       break;
   }
@@ -109,10 +109,17 @@ export function applyRBACPermissions(role, switchTabCallback) {
   const currentRole = role || activeUserRole || 'OWNER';
   const allowedTabs = ROLE_TABS[currentRole] || ROLE_TABS.OWNER;
 
-  // 1. Visibilidad granular de botones de pestañas (Sidebar Desktop, Mobile Drawer y Bottom Bar)
+  // 1. Visibilidad granular de botones de pestañas (Sidebar Desktop, Mobile Drawer, Bottom Bar y Modo Campo)
   document.querySelectorAll('[data-tab]').forEach(btn => {
-    const tabName = btn.getAttribute('data-tab');
-    const isAllowed = allowedTabs.includes(tabName);
+    const groupAttr = btn.getAttribute('data-tab-group');
+    let isAllowed;
+    if (groupAttr) {
+      const groupTabs = groupAttr.split(',').map(t => t.trim());
+      isAllowed = groupTabs.some(t => allowedTabs.includes(t));
+    } else {
+      const tabName = btn.getAttribute('data-tab');
+      isAllowed = allowedTabs.includes(tabName);
+    }
     btn.classList.toggle('hidden', !isAllowed);
   });
 

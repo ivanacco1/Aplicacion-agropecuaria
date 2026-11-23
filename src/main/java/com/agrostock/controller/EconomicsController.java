@@ -1,5 +1,6 @@
 package com.agrostock.controller;
 
+import com.agrostock.dto.BatchExpenseCreate;
 import com.agrostock.dto.MarketPriceUpdate;
 import com.agrostock.service.EconomicsService;
 import org.springframework.web.bind.annotation.*;
@@ -18,8 +19,11 @@ public class EconomicsController {
     }
 
     @GetMapping("/summary")
-    public Map<String, Object> getEconomicsSummary() {
-        return economicsService.getEconomicsSummary();
+    public Map<String, Object> getEconomicsSummary(
+            @RequestParam(required = false) Double shrinkagePct) {
+        return shrinkagePct != null
+                ? economicsService.getEconomicsSummary(shrinkagePct)
+                : economicsService.getEconomicsSummary();
     }
 
     @GetMapping("/market-prices")
@@ -35,7 +39,25 @@ public class EconomicsController {
     }
 
     @GetMapping("/batch-margins")
-    public List<Map<String, Object>> getBatchEconomics() {
-        return economicsService.getBatchEconomics();
+    public List<Map<String, Object>> getBatchEconomics(
+            @RequestParam(required = false) Double shrinkagePct) {
+        return shrinkagePct != null
+                ? economicsService.getBatchEconomics(shrinkagePct)
+                : economicsService.getBatchEconomics();
+    }
+
+    @GetMapping("/expenses")
+    public List<Map<String, Object>> getBatchExpenses(@RequestParam(required = false) String batchId) {
+        return economicsService.getBatchExpenses(batchId);
+    }
+
+    @PostMapping("/expenses")
+    public Map<String, Object> createBatchExpense(@RequestBody BatchExpenseCreate dto) {
+        return economicsService.createBatchExpense(dto);
+    }
+
+    @DeleteMapping("/expenses/{id}")
+    public Map<String, Object> deleteBatchExpense(@PathVariable String id) {
+        return economicsService.deleteBatchExpense(id);
     }
 }

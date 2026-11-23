@@ -40,8 +40,10 @@ com\agrostock\dto\MarketPriceUpdate.class
 com\agrostock\dto\RegisterTenantRequest.class
 com\agrostock\dto\CreateUserRequest.class
 com\agrostock\service\IntelligenceService.class
+com\agrostock\tenant\TenantAwareDataSource.class
 com\agrostock\dto\BulkAnimalDeleteRequest.class
 com\agrostock\dto\BatchUpdate.class
+com\agrostock\dto\CollectiveWeighingRequest.class
 com\agrostock\dto\UserDto.class
 com\agrostock\security\LoginRateLimiter$AttemptRecord.class
 com\agrostock\security\UserAccount.class
@@ -49,6 +51,7 @@ com\agrostock\controller\IntelligenceController.class
 com\agrostock\controller\ReportController.class
 com\agrostock\controller\DispatchController.class
 com\agrostock\controller\AnimalController.class
+com\agrostock\dto\BatchExpenseCreate.class
 com\agrostock\dto\DispatchCreate.class
 com\agrostock\tenant\Tenant.class
 com\agrostock\tenant\TenantFilter.class

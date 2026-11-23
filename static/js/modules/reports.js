@@ -23,7 +23,8 @@ export async function loadSummary() {
 
     const stockingBadgeEl = document.getElementById('kpiStockingBadge');
     if (stockingBadgeEl) {
-      stockingBadgeEl.textContent = data.ranch_stocking_badge || (data.stocking_rate > 1.25 ? 'Alta Carga' : (data.stocking_rate >= 0.4 ? 'Carga Óptima' : 'Baja Carga'));
+      const rawBadge = data.ranch_stocking_badge || (data.stocking_rate > 1.25 ? 'Alta Carga' : (data.stocking_rate >= 0.4 ? 'Carga Óptima' : 'Baja Carga'));
+      stockingBadgeEl.textContent = rawBadge.replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim();
     }
 
     const kpiCrit = document.getElementById('kpiCriticalSupplies');

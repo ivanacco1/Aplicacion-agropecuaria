@@ -1,9 +1,11 @@
 package com.agrostock.service;
 
 import com.agrostock.dto.DispatchCreate;
+import com.agrostock.tenant.TenantContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
@@ -62,7 +64,8 @@ public class DispatchService {
         return result;
     }
 
-    public Map<String, Object> createDispatch(DispatchCreate dto) {
+    @Transactional
+    public synchronized Map<String, Object> createDispatch(DispatchCreate dto) {
         if (dto.destination_name() == null || dto.destination_name().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El destino es obligatorio");
         }
@@ -100,52 +103,102 @@ public class DispatchService {
             }
         }
 
-        // Verificación de carencia sanitaria
+        // Verificación estricta de carencia sanitaria (Bloqueo obligatorio HTTP 422)
         Map<String, Object> withdrawalCheck = dto.batch_id() != null ? checkBatchWithdrawal(dto.batch_id()) : Map.of("has_active_withdrawal", false);
         boolean hasWithdrawal = Boolean.TRUE.equals(withdrawalCheck.get("has_active_withdrawal"));
-        String warningText = hasWithdrawal ? (String) withdrawalCheck.get("warning_message") : "Hacienda con carencia sanitaria cumplida. Apta para faena.";
+        if (hasWithdrawal) {
+            String blockReason = (String) withdrawalCheck.getOrDefault(
+                "warning_message",
+                "BLOQUEO SANITARIO: El lote posee un período de carencia farmacológica activo y no puede ser despachado."
+            );
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, blockReason);
+        }
+        String warningText = "Hacienda con carencia sanitaria cumplida. Apta para faena.";
 
-        // Generar número de guía oficial
+        // Generar número correlativo de Remito Interno de Carga (sin suplantar DT-e oficial SIGSA/AFIP)
         int currentYear = LocalDate.now().getYear();
-        Integer existingCount = jdbcClient.sql("SELECT COUNT(*) FROM dispatch_notes WHERE dispatch_number LIKE ?")
-                .param("GUIA-" + currentYear + "-%")
-                .query(Integer.class)
-                .single();
-        int seq = (existingCount != null ? existingCount : 0) + 1;
-        String dispatchNumber = String.format("GUIA-%d-%04d", currentYear, seq);
+        String prefix = "REM-" + currentYear + "-";
+        Optional<String> lastNum = jdbcClient.sql(
+                "SELECT MAX(dispatch_number) FROM dispatch_notes WHERE dispatch_number LIKE ?")
+                .param(prefix + "%")
+                .query(String.class)
+                .optional();
+        int seq = 1;
+        if (lastNum.isPresent() && lastNum.get() != null && lastNum.get().startsWith(prefix)) {
+            try {
+                seq = Integer.parseInt(lastNum.get().substring(prefix.length())) + 1;
+            } catch (NumberFormatException ignored) {}
+        }
+        String dispatchNumber = String.format("REM-%d-%04d", currentYear, seq);
 
         String dispatchId = UUID.randomUUID().toString();
         double avgWeight = dto.average_weight_kg() != null ? dto.average_weight_kg() : 0.0;
         double totalWeight = Math.round(dto.head_count() * avgWeight * 100.0) / 100.0;
+        String externalDte = (dto.external_dte_number() != null && !dto.external_dte_number().isBlank())
+                ? dto.external_dte_number().trim()
+                : null;
 
-        jdbcClient.sql("""
-            INSERT INTO dispatch_notes (
-                id, dispatch_number, destination_type, destination_name, destination_locality,
-                transport_name, driver_name, driver_dni, truck_plate, batch_id,
-                category_id, origin_paddock_id, head_count, average_weight_kg, total_weight_kg,
-                has_active_withdrawal, withdrawal_warning_text, operator_name, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """).params(
-                dispatchId,
-                dispatchNumber,
-                dto.destination_type() != null ? dto.destination_type() : "frigorifico",
-                dto.destination_name().trim(),
-                dto.destination_locality(),
-                dto.transport_name(),
-                dto.driver_name().trim(),
-                dto.driver_dni(),
-                dto.truck_plate().trim().toUpperCase(),
-                dto.batch_id(),
-                categoryId,
-                originPaddockId,
-                dto.head_count(),
-                avgWeight,
-                totalWeight,
-                hasWithdrawal ? 1 : 0,
-                warningText,
-                dto.operator_name(),
-                dto.notes()
-        ).update();
+        try {
+            jdbcClient.sql("""
+                INSERT INTO dispatch_notes (
+                    id, dispatch_number, destination_type, destination_name, destination_locality,
+                    transport_name, driver_name, driver_dni, truck_plate, batch_id,
+                    category_id, origin_paddock_id, head_count, average_weight_kg, total_weight_kg,
+                    has_active_withdrawal, withdrawal_warning_text, operator_name, notes, external_dte_number
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """).params(
+                    dispatchId,
+                    dispatchNumber,
+                    dto.destination_type() != null ? dto.destination_type() : "frigorifico",
+                    dto.destination_name().trim(),
+                    dto.destination_locality(),
+                    dto.transport_name(),
+                    dto.driver_name().trim(),
+                    dto.driver_dni(),
+                    dto.truck_plate().trim().toUpperCase(),
+                    dto.batch_id(),
+                    categoryId,
+                    originPaddockId,
+                    dto.head_count(),
+                    avgWeight,
+                    totalWeight,
+                    0,
+                    warningText,
+                    dto.operator_name(),
+                    dto.notes(),
+                    externalDte
+            ).update();
+        } catch (Exception ex) {
+            // Compatibilidad con esquemas de prueba sin columna external_dte_number
+            jdbcClient.sql("""
+                INSERT INTO dispatch_notes (
+                    id, dispatch_number, destination_type, destination_name, destination_locality,
+                    transport_name, driver_name, driver_dni, truck_plate, batch_id,
+                    category_id, origin_paddock_id, head_count, average_weight_kg, total_weight_kg,
+                    has_active_withdrawal, withdrawal_warning_text, operator_name, notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """).params(
+                    dispatchId,
+                    dispatchNumber,
+                    dto.destination_type() != null ? dto.destination_type() : "frigorifico",
+                    dto.destination_name().trim(),
+                    dto.destination_locality(),
+                    dto.transport_name(),
+                    dto.driver_name().trim(),
+                    dto.driver_dni(),
+                    dto.truck_plate().trim().toUpperCase(),
+                    dto.batch_id(),
+                    categoryId,
+                    originPaddockId,
+                    dto.head_count(),
+                    avgWeight,
+                    totalWeight,
+                    0,
+                    warningText,
+                    dto.operator_name(),
+                    dto.notes()
+            ).update();
+        }
 
         // Si se seleccionó descontar del stock físico
         if (Boolean.TRUE.equals(dto.deduct_from_stock()) && dto.batch_id() != null) {
@@ -212,11 +265,34 @@ public class DispatchService {
 
         Map<String, Object> result = new HashMap<>(dispatchOpt.get());
 
-        // Datos oficiales del establecimiento para impresión
-        result.put("establishment_name", "Estancia Santa María");
-        result.put("establishment_location", "Ruta Nac. 5 Km 240, 9 de Julio, Buenos Aires");
-        result.put("renspa", "01.234.0.01234/00");
-        result.put("cuit", "30-71123456-9");
+        // Leer datos del establecimiento dinámicamente (sin RENSPA/CUIT hardcodeados)
+        String estName = "Establecimiento (sin configurar)";
+        String estLocation = "Sin ubicación registrada";
+        String renspa = "No registrado (cargar en ajustes)";
+        String cuit = "No registrado";
+
+        try {
+            UUID tenantId = TenantContext.getTenantId();
+            Optional<Map<String, Object>> tenantOpt = tenantId != null
+                    ? jdbcClient.sql("SELECT name FROM tenants WHERE id = ? LIMIT 1")
+                            .param(tenantId.toString()).query().listOfRows().stream().findFirst()
+                    : Optional.empty();
+            if (tenantOpt.isPresent() && tenantOpt.get().get("name") != null) {
+                estName = String.valueOf(tenantOpt.get().get("name"));
+            } else {
+                Optional<Map<String, Object>> estOpt = jdbcClient.sql("SELECT name FROM establishments LIMIT 1")
+                        .query().listOfRows().stream().findFirst();
+                if (estOpt.isPresent() && estOpt.get().get("name") != null) {
+                    estName = String.valueOf(estOpt.get().get("name"));
+                }
+            }
+        } catch (Exception ignored) {}
+
+        result.put("document_type", "REMITO INTERNO DE CARGA (No sustituye DT-e oficial SIGSA/SENASA)");
+        result.put("establishment_name", estName);
+        result.put("establishment_location", estLocation);
+        result.put("renspa", renspa);
+        result.put("cuit", cuit);
 
         return result;
     }

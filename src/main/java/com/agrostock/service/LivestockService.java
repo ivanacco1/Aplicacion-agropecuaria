@@ -3,6 +3,7 @@ package com.agrostock.service;
 import com.agrostock.dto.BatchCreate;
 import com.agrostock.dto.BatchMovementRequest;
 import com.agrostock.dto.BatchUpdate;
+import com.agrostock.dto.CollectiveWeighingRequest;
 import com.agrostock.dto.PaddockCreate;
 import com.agrostock.dto.QuickCounterUpdate;
 import org.springframework.http.HttpStatus;
@@ -135,6 +136,59 @@ public class LivestockService {
             .update();
 
         return Map.of("batch_id", q.batch_id(), "new_count", newCount);
+    }
+
+    public Map<String, Object> recordCollectiveWeighing(String batchId, CollectiveWeighingRequest req) {
+        if (req == null || req.total_weight_kg() == null || req.total_weight_kg() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El peso total de báscula debe ser mayor a 0 kg");
+        }
+
+        Optional<Map<String, Object>> batchOpt = jdbcClient.sql("""
+            SELECT id, name, head_count, average_weight_kg, paddock_id
+            FROM livestock_batches WHERE id = ?
+        """).param(batchId).query().listOfRows().stream().findFirst();
+
+        if (batchOpt.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Lote no encontrado");
+        }
+
+        Map<String, Object> batch = batchOpt.get();
+        int currentHeads = ((Number) batch.get("head_count")).intValue();
+        double prevAvgWeight = batch.get("average_weight_kg") != null ? ((Number) batch.get("average_weight_kg")).doubleValue() : 0.0;
+        String paddockId = (String) batch.get("paddock_id");
+
+        int headsWeighed = (req.head_count() != null && req.head_count() > 0) ? req.head_count() : currentHeads;
+        if (headsWeighed <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad de cabezas pesadas debe ser mayor a 0");
+        }
+
+        double newAvgWeight = Math.round((req.total_weight_kg() / headsWeighed) * 10.0) / 10.0;
+
+        jdbcClient.sql("""
+            UPDATE livestock_batches
+            SET average_weight_kg = ?, updated_at = datetime('now', 'localtime')
+            WHERE id = ?
+        """).params(newAvgWeight, batchId).update();
+
+        String baseNote = String.format(Locale.US,
+            "Pesada colectiva de báscula: %.1f kg / %d cab = %.1f kg/cab (anterior: %.1f kg/cab)",
+            req.total_weight_kg(), headsWeighed, newAvgWeight, prevAvgWeight
+        );
+        String fullNotes = (req.notes() != null && !req.notes().isBlank()) ? baseNote + " — " + req.notes().trim() : baseNote;
+
+        jdbcClient.sql("""
+            INSERT INTO livestock_movements (id, batch_id, movement_type, quantity, origin_paddock_id, cause_reason, notes)
+            VALUES (?, ?, 'pesaje_colectivo', ?, ?, 'Báscula colectiva', ?)
+        """).params(UUID.randomUUID().toString(), batchId, headsWeighed, paddockId, fullNotes).update();
+
+        return Map.of(
+            "status", "success",
+            "batch_id", batchId,
+            "heads_weighed", headsWeighed,
+            "total_weight_kg", req.total_weight_kg(),
+            "previous_avg_weight_kg", prevAvgWeight,
+            "new_avg_weight_kg", newAvgWeight
+        );
     }
 
     public Map<String, Object> processMovement(BatchMovementRequest m) {

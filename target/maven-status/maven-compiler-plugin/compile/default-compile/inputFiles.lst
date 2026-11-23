@@ -18,9 +18,11 @@ E:\Projecto1\src\main\java\com\agrostock\dto\AnimalStatusUpdate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\AnimalWeighing.java
 E:\Projecto1\src\main\java\com\agrostock\dto\AuthResponse.java
 E:\Projecto1\src\main\java\com\agrostock\dto\BatchCreate.java
+E:\Projecto1\src\main\java\com\agrostock\dto\BatchExpenseCreate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\BatchMovementRequest.java
 E:\Projecto1\src\main\java\com\agrostock\dto\BatchUpdate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\BulkAnimalDeleteRequest.java
+E:\Projecto1\src\main\java\com\agrostock\dto\CollectiveWeighingRequest.java
 E:\Projecto1\src\main\java\com\agrostock\dto\CreateUserRequest.java
 E:\Projecto1\src\main\java\com\agrostock\dto\DispatchCreate.java
 E:\Projecto1\src\main\java\com\agrostock\dto\HealthEventCreate.java
@@ -51,6 +53,7 @@ E:\Projecto1\src\main\java\com\agrostock\service\SummaryService.java
 E:\Projecto1\src\main\java\com\agrostock\service\SupplyService.java
 E:\Projecto1\src\main\java\com\agrostock\service\UserService.java
 E:\Projecto1\src\main\java\com\agrostock\tenant\Tenant.java
+E:\Projecto1\src\main\java\com\agrostock\tenant\TenantAwareDataSource.java
 E:\Projecto1\src\main\java\com\agrostock\tenant\TenantContext.java
 E:\Projecto1\src\main\java\com\agrostock\tenant\TenantDatabaseInterceptor.java
 E:\Projecto1\src\main\java\com\agrostock\tenant\TenantFilter.java

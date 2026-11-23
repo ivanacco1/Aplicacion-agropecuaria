@@ -405,6 +405,8 @@ export function renderCalendarTasks(tasks) {
     return;
   }
 
+  // render calendar tasks
+  setTimeout(() => { if (window.lucide) lucide.createIcons(); }, 50);
   container.innerHTML = filtered.map(t => {
     const cardClass = {
       'urgente': 'task-urgente',
@@ -414,31 +416,34 @@ export function renderCalendarTasks(tasks) {
     }[t.urgency] || 'bg-white';
 
     const urgencyPill = {
-      'urgente': '<span class="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/25 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">🚨 Urgente</span>',
+      'urgente': '<span class="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/25 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase inline-flex items-center gap-1"><i data-lucide="alert-circle" class="w-3 h-3 text-rose-500"></i> Urgente</span>',
       'atencion': '<span class="bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">Atención</span>',
       'programado': '<span class="bg-slate-200/70 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300 border border-slate-300/60 dark:border-slate-600 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">Programado</span>',
       'al_dia': '<span class="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">Al Día</span>'
     }[t.urgency] || '';
 
     const icon = {
-      'parto': '🤰',
-      'pastoreo': '🌾',
-      'potrero_listo': '🌿',
-      'carencia': '🛡️',
-      'faena': '🔪'
-    }[t.category] || '📌';
+      'parto': '<i data-lucide="heart" class="w-4 h-4 text-rose-500"></i>',
+      'pastoreo': '<i data-lucide="sprout" class="w-4 h-4 text-emerald-600"></i>',
+      'potrero_listo': '<i data-lucide="leaf" class="w-4 h-4 text-green-600"></i>',
+      'carencia': '<i data-lucide="shield" class="w-4 h-4 text-amber-500"></i>',
+      'faena': '<i data-lucide="check-circle-2" class="w-4 h-4 text-blue-600"></i>'
+    }[t.category] || '<i data-lucide="check" class="w-4 h-4 text-slate-500"></i>';
+
+    const cleanTitle = (t.title || '').replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim();
+    const cleanSubtitle = (t.subtitle || '').replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim();
 
     return `
       <div class="task-card ${cardClass} p-3.5 rounded-2xl border border-slate-200 flex flex-col justify-between">
         <div>
           <div class="flex justify-between items-start gap-2 mb-1">
             <div class="flex items-center space-x-1.5">
-              <span class="text-lg">${icon}</span>
-              <h5 class="font-black text-slate-900 text-sm leading-snug">${t.title}</h5>
+              <span class="text-lg inline-flex items-center justify-center">${icon}</span>
+              <h5 class="font-black text-slate-900 text-sm leading-snug">${cleanTitle}</h5>
             </div>
             ${urgencyPill}
           </div>
-          <p class="text-xs text-slate-600 font-medium pl-6 mb-2">${t.subtitle}</p>
+          <p class="text-xs text-slate-600 font-medium pl-6 mb-2">${cleanSubtitle}</p>
         </div>
 
         <div class="pl-6 pt-2 border-t border-black/5 flex justify-between items-center">

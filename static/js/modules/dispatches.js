@@ -99,16 +99,21 @@ export async function onDispatchBatchChange() {
         noticeEl.innerHTML = `
           <span class="text-3xl text-rose-600">🚨</span>
           <div>
-            <span class="font-black text-sm uppercase block text-rose-900 tracking-wider">¡ALERTA SANITARIA! Hacienda bajo tiempo de carencia</span>
+            <span class="font-black text-sm uppercase block text-rose-900 tracking-wider">¡DESPACHO BLOQUEADO! Hacienda bajo período de carencia SENASA</span>
             <p class="text-xs text-rose-800 font-semibold mt-1">
               ${check.warning_message}
             </p>
             <span class="inline-block mt-2 text-[11px] font-black bg-rose-600 text-white px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-              Rechazo automático en Frigorífico / Faena
+              Bloqueo Estricto (HTTP 422) — No Apto para Faena
             </span>
           </div>
         `;
         noticeEl.classList.remove('hidden');
+        const submitBtn = document.querySelector('#dispatchFormContainer button[onclick*="submitDispatchForm"]');
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        }
       } else {
         noticeEl.className = "p-3 rounded-xl border-2 bg-emerald-50 border-emerald-400 text-emerald-950 flex items-center space-x-2";
         noticeEl.innerHTML = `
@@ -116,6 +121,11 @@ export async function onDispatchBatchChange() {
           <span class="text-xs font-bold text-emerald-900">Hacienda apta para traslado y faena. Sin carencias farmacológicas vigentes.</span>
         `;
         noticeEl.classList.remove('hidden');
+        const submitBtn = document.querySelector('#dispatchFormContainer button[onclick*="submitDispatchForm"]');
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
       }
     } catch (e) {
       noticeEl.classList.add('hidden');
@@ -175,6 +185,7 @@ export async function submitDispatchForm(refreshCallback) {
   const deduct = document.getElementById('dispatchDeductStock')?.checked ?? true;
   const operator = document.getElementById('dispatchOperator')?.value.trim();
   const notes = document.getElementById('dispatchNotes')?.value.trim();
+  const externalDte = document.getElementById('dispatchExternalDte')?.value.trim() || null;
 
   if (!destName) {
     showToast('Indica el nombre del establecimiento de destino', 'error');
@@ -213,12 +224,13 @@ export async function submitDispatchForm(refreshCallback) {
       average_weight_kg: avgWeight,
       deduct_from_stock: deduct,
       operator_name: operator || 'Encargado de Campo',
-      notes: notes
+      notes: notes,
+      external_dte_number: externalDte
     });
 
     sounds.playPositiveChime();
-    sounds.speak(`Guía de carga emitida: ${heads} animales`);
-    showToast(`Guía ${created?.dispatch_number || ''} emitida con éxito`, 'success');
+    sounds.speak(`Remito interno emitido: ${heads} animales`);
+    showToast(`Remito ${created?.dispatch_number || ''} emitido con éxito`, 'success');
 
     if (typeof refreshCallback === 'function') await refreshCallback();
     await loadDispatches();

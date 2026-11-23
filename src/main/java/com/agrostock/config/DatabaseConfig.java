@@ -1,6 +1,9 @@
 package com.agrostock.config;
 
+import com.agrostock.tenant.TenantAwareDataSource;
+import com.agrostock.tenant.TenantDatabaseInterceptor;
 import com.zaxxer.hikari.HikariDataSource;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -11,18 +14,48 @@ import java.util.Map;
 @Configuration
 public class DatabaseConfig {
 
+    @Value("${spring.datasource.url:jdbc:sqlite:ganaderia.db}")
+    private String datasourceUrl;
+
+    @Value("${spring.datasource.driver-class-name:org.sqlite.JDBC}")
+    private String driverClassName;
+
+    @Value("${spring.datasource.username:}")
+    private String datasourceUsername;
+
+    @Value("${spring.datasource.password:}")
+    private String datasourcePassword;
+
+    @Value("${spring.datasource.hikari.maximum-pool-size:5}")
+    private int maxPoolSize;
+
     @Bean
-    public DataSource dataSource() {
-        HikariDataSource ds = new HikariDataSource();
-        ds.setDriverClassName("org.sqlite.JDBC");
-        ds.setJdbcUrl("jdbc:sqlite:ganaderia.db");
-        ds.setMaximumPoolSize(5);
-        return ds;
+    public DataSource dataSource(TenantDatabaseInterceptor tenantDatabaseInterceptor) {
+        HikariDataSource hikari = new HikariDataSource();
+        hikari.setDriverClassName(driverClassName);
+        hikari.setJdbcUrl(datasourceUrl);
+        if (datasourceUsername != null && !datasourceUsername.isBlank()) {
+            hikari.setUsername(datasourceUsername);
+        }
+        if (datasourcePassword != null && !datasourcePassword.isBlank()) {
+            hikari.setPassword(datasourcePassword);
+        }
+        hikari.setMaximumPoolSize(maxPoolSize);
+
+        // Proxy Multi-Tenant: aplica set_config('app.current_tenant_id', ?, true) en PostgreSQL
+        return new TenantAwareDataSource(hikari, tenantDatabaseInterceptor);
     }
 
     @Bean
     public JdbcClient jdbcClient(DataSource dataSource) {
         JdbcClient client = JdbcClient.create(dataSource);
+        boolean isSqlite = datasourceUrl != null && datasourceUrl.toLowerCase().startsWith("jdbc:sqlite:");
+
+        if (!isSqlite) {
+            // En producción PostgreSQL el esquema y políticas RLS se gestionan vía migration-postgres.sql / migraciones
+            return client;
+        }
+
         try {
             client.sql("PRAGMA foreign_keys = ON;").update();
             client.sql("PRAGMA journal_mode = WAL;").query().listOfRows();
@@ -87,6 +120,7 @@ public class DatabaseConfig {
                     withdrawal_warning_text TEXT,
                     operator_name TEXT,
                     notes TEXT,
+                    external_dte_number TEXT,
                     dispatch_date TEXT DEFAULT (datetime('now', 'localtime')),
                     created_at TEXT DEFAULT (datetime('now', 'localtime'))
                 );
@@ -100,13 +134,26 @@ public class DatabaseConfig {
                 );
             """).update();
 
-            // Migraciones de columnas adicionales si faltan
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS batch_expenses (
+                    id TEXT PRIMARY KEY,
+                    batch_id TEXT NOT NULL REFERENCES livestock_batches(id) ON DELETE CASCADE,
+                    expense_type TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    amount REAL NOT NULL,
+                    expense_date TEXT DEFAULT (date('now', 'localtime')),
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            // Migraciones incrementales de columnas si faltan en SQLite local
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN reproductive_status TEXT DEFAULT 'normal'").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN insemination_date TEXT").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN expected_calving_date TEXT").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN slaughter_target_date TEXT").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN target_weight_kg REAL DEFAULT 420.0").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE supplies ADD COLUMN unit_cost REAL DEFAULT 0.0").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE dispatch_notes ADD COLUMN external_dte_number TEXT").update(); } catch (Exception ignored) {}
 
             // Pre-poblar precios de referencia de mercado (Cañuelas / Liniers) si no existen
             try {

@@ -3,6 +3,7 @@ import { state } from '../state.js';
 import { batchesApi } from '../api.js';
 import { showToast, closeModal, hapticFeedback } from '../utils/helpers.js';
 import { sounds } from '../utils/sound.js';
+import { executeWithOfflineFallback } from '../utils/offlineQueue.js';
 
 export function initMangaInputListeners() {
   const input = document.getElementById('mangaQuantityInput');
@@ -122,11 +123,27 @@ export async function executeMangaAction(action_type, cause_reason = null, refre
   }
 
   try {
-    await batchesApi.quickCounter(state.selectedMangaBatchId, delta, cause_reason);
-    showToast(`Registrado: ${delta > 0 ? '+' : ''}${delta} cabezas`, 'success');
-    if (typeof refreshCallback === 'function') refreshCallback();
+    const res = await executeWithOfflineFallback({
+      endpoint: '/api/batches/quick-counter',
+      method: 'POST',
+      body: {
+        batch_id: state.selectedMangaBatchId,
+        delta,
+        action_type,
+        cause_reason
+      },
+      label: `Manga ${delta > 0 ? '+' : ''}${delta} cab (${currentBatch.name || 'Lote'})`
+    });
+    if (res.offlineQueued) {
+      showToast(`Sin señal: guardado en cola offline (${delta > 0 ? '+' : ''}${delta} cab)`, 'warning');
+    } else {
+      showToast(`Registrado: ${delta > 0 ? '+' : ''}${delta} cabezas`, 'success');
+      if (typeof refreshCallback === 'function') refreshCallback();
+    }
   } catch (err) {
-    showToast('Error al conectar con el servidor', 'error');
+    currentBatch.head_count -= delta;
+    if (counterDisplay) counterDisplay.textContent = currentBatch.head_count;
+    showToast(err.message || 'Error al registrar operación de manga', 'error');
   }
 }
 
@@ -207,20 +224,29 @@ export async function confirmMovePaddock(refreshCallback) {
   }
 
   try {
-    await batchesApi.move({
-      batch_id: state.selectedMangaBatchId,
-      movement_type: 'traslado_potrero',
-      quantity: qty,
-      destination_paddock_id: destPaddockId
+    const res = await executeWithOfflineFallback({
+      endpoint: '/api/batches/move',
+      method: 'POST',
+      body: {
+        batch_id: state.selectedMangaBatchId,
+        movement_type: 'traslado_potrero',
+        quantity: qty,
+        destination_paddock_id: destPaddockId
+      },
+      label: `Traslado de ${qty} cab`
     });
 
     closeModal('movePaddockModal');
     sounds.playPositiveChime();
     sounds.speak(`Mudadas ${qty} cabezas`);
-    showToast(`Se mudaron ${qty} cabezas correctamente`, 'success');
-    if (typeof refreshCallback === 'function') refreshCallback();
+    if (res.offlineQueued) {
+      showToast(`Sin señal: traslado de ${qty} cab guardado en cola offline`, 'warning');
+    } else {
+      showToast(`Se mudaron ${qty} cabezas correctamente`, 'success');
+      if (typeof refreshCallback === 'function') refreshCallback();
+    }
   } catch (err) {
-    showToast('Error al trasladar la hacienda', 'error');
+    showToast(err.message || 'Error al trasladar la hacienda', 'error');
   }
 }
 
@@ -242,19 +268,118 @@ export async function confirmSale(refreshCallback) {
   }
 
   try {
-    await batchesApi.move({
-      batch_id: state.selectedMangaBatchId,
-      movement_type: 'venta',
-      quantity: qty,
-      notes: notes || `Venta de ${qty} cabezas`
+    const res = await executeWithOfflineFallback({
+      endpoint: '/api/batches/move',
+      method: 'POST',
+      body: {
+        batch_id: state.selectedMangaBatchId,
+        movement_type: 'venta',
+        quantity: qty,
+        notes: notes || `Venta de ${qty} cabezas`
+      },
+      label: `Venta de ${qty} cab`
     });
 
     closeModal('saleModal');
     sounds.playPositiveChime();
     sounds.speak(`Venta de ${qty} cabezas guardada`);
-    showToast(`Venta de ${qty} cabezas guardada`, 'success');
-    if (typeof refreshCallback === 'function') refreshCallback();
+    if (res.offlineQueued) {
+      showToast(`Sin señal: venta de ${qty} cab guardada en cola offline`, 'warning');
+    } else {
+      showToast(`Venta de ${qty} cabezas guardada`, 'success');
+      if (typeof refreshCallback === 'function') refreshCallback();
+    }
   } catch (err) {
-    showToast('Error al registrar la venta', 'error');
+    showToast(err.message || 'Error al registrar la venta', 'error');
+  }
+}
+
+// ==================== PESADAS COLECTIVAS POR LOTE (BÁSCULA) ====================
+
+export function openCollectiveWeighModal() {
+  const batch = (state.batches || []).find(b => b.id === state.selectedMangaBatchId);
+  if (!batch) {
+    showToast('Selecciona un lote primero', 'error');
+    return;
+  }
+
+  const batchLabel = document.getElementById('collectiveWeighBatchName');
+  const headsInput = document.getElementById('collectiveWeighHeadsInput');
+  const totalInput = document.getElementById('collectiveWeighTotalInput');
+  const notesInput = document.getElementById('collectiveWeighNotesInput');
+
+  if (batchLabel) batchLabel.textContent = `${batch.name} (Peso actual: ${batch.average_weight_kg || 0} kg/cab)`;
+  if (headsInput) headsInput.value = batch.head_count || 1;
+  if (totalInput) totalInput.value = '';
+  if (notesInput) notesInput.value = '';
+
+  updateCollectiveWeighPreview();
+  const modal = document.getElementById('collectiveWeighModal');
+  if (modal) modal.classList.remove('hidden');
+  if (totalInput) setTimeout(() => totalInput.focus(), 60);
+}
+
+export function updateCollectiveWeighPreview() {
+  const totalKg = parseFloat(document.getElementById('collectiveWeighTotalInput')?.value) || 0;
+  const heads = parseInt(document.getElementById('collectiveWeighHeadsInput')?.value, 10) || 0;
+  const previewEl = document.getElementById('collectiveWeighAvgPreview');
+  if (!previewEl) return;
+
+  if (totalKg > 0 && heads > 0) {
+    const avg = Math.round((totalKg / heads) * 10) / 10;
+    previewEl.textContent = `${avg.toLocaleString('es-AR')} kg / cabeza`;
+  } else {
+    previewEl.textContent = '0 kg / cabeza';
+  }
+}
+
+export async function confirmCollectiveWeigh(refreshCallback) {
+  const batchId = state.selectedMangaBatchId;
+  if (!batchId) return;
+
+  const totalKg = parseFloat(document.getElementById('collectiveWeighTotalInput')?.value);
+  const heads = parseInt(document.getElementById('collectiveWeighHeadsInput')?.value, 10);
+  const notes = document.getElementById('collectiveWeighNotesInput')?.value.trim() || null;
+
+  if (!totalKg || totalKg <= 0) {
+    showToast('Ingresa los kilos totales de báscula mayores a 0', 'error');
+    return;
+  }
+  if (!heads || heads <= 0) {
+    showToast('Ingresa una cantidad válida de cabezas pesadas', 'error');
+    return;
+  }
+
+  const newAvg = Math.round((totalKg / heads) * 10) / 10;
+  const currentBatch = (state.batches || []).find(b => b.id === batchId);
+  if (currentBatch) {
+    currentBatch.average_weight_kg = newAvg;
+  }
+
+  try {
+    const res = await executeWithOfflineFallback({
+      endpoint: `/api/batches/${encodeURIComponent(batchId)}/collective-weigh`,
+      method: 'POST',
+      body: {
+        total_weight_kg: totalKg,
+        head_count: heads,
+        notes
+      },
+      label: `Pesada colectiva ${totalKg} kg / ${heads} cab`
+    });
+
+    closeModal('collectiveWeighModal');
+    hapticFeedback('light');
+    sounds.playPositiveChime();
+    sounds.speak(`Promedio ${newAvg} kilos por cabeza`);
+
+    if (res.offlineQueued) {
+      showToast(`Sin señal: pesada colectiva (${newAvg} kg/cab) guardada offline`, 'warning');
+    } else {
+      showToast(`Pesada registrada: nuevo promedio ${newAvg} kg/cab`, 'success');
+      if (typeof refreshCallback === 'function') refreshCallback();
+    }
+  } catch (err) {
+    showToast(err.message || 'Error al guardar pesada colectiva', 'error');
   }
 }

@@ -8,15 +8,15 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.UUID;
 
 /**
- * Filtro que enlaza el Tenant ID del usuario autenticado con el ThreadLocal TenantContext.
- * Limpia rigurosamente el contexto en el bloque finally para prevenir fugas de datos entre hilos de Tomcat.
+ * Filtro que enlaza el Tenant ID del usuario autenticado (UserPrincipal) con TenantContext.
+ * Por seguridad Multi-Tenant (Zero-Trust), nunca acepta headers X-Tenant-ID no autenticados
+ * para evitar spoofing entre establecimientos.
  */
 @Component
 public class TenantFilter extends OncePerRequestFilter {
@@ -26,23 +26,13 @@ public class TenantFilter extends OncePerRequestFilter {
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         try {
-            UUID tenantId = null;
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 
             if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal) {
-                tenantId = principal.getTenantId();
-            } else {
-                // Fallback para llamadas de servicio interno o desarrollo
-                String headerTenant = request.getHeader("X-Tenant-ID");
-                if (StringUtils.hasText(headerTenant)) {
-                    try {
-                        tenantId = UUID.fromString(headerTenant.trim());
-                    } catch (IllegalArgumentException ignored) {}
+                UUID tenantId = principal.getTenantId();
+                if (tenantId != null) {
+                    TenantContext.setTenantId(tenantId);
                 }
-            }
-
-            if (tenantId != null) {
-                TenantContext.setTenantId(tenantId);
             }
 
             filterChain.doFilter(request, response);

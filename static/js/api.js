@@ -90,6 +90,10 @@ export const batchesApi = {
   move: (movementData) => request('/api/batches/move', {
     method: 'POST',
     body: JSON.stringify(movementData)
+  }),
+  collectiveWeigh: (batchId, weighData) => request(`/api/batches/${encodeURIComponent(batchId)}/collective-weigh`, {
+    method: 'POST',
+    body: JSON.stringify(weighData)
   })
 };
 
@@ -170,13 +174,25 @@ export const intelligenceApi = {
 
 // ==================== FINANZAS Y MERCADOS ====================
 export const economicsApi = {
-  getSummary: () => request('/api/economics/summary'),
+  getSummary: (shrinkagePct = null) => request(
+    shrinkagePct != null ? `/api/economics/summary?shrinkagePct=${encodeURIComponent(shrinkagePct)}` : '/api/economics/summary'
+  ),
   getMarketPrices: () => request('/api/economics/market-prices'),
   updateMarketPrice: (categoryName, pricePerKg) => request(`/api/economics/market-prices/${encodeURIComponent(categoryName)}`, {
     method: 'PUT',
     body: JSON.stringify({ price_per_kg: pricePerKg })
   }),
-  getBatchMargins: () => request('/api/economics/batch-margins')
+  getBatchMargins: (shrinkagePct = null) => request(
+    shrinkagePct != null ? `/api/economics/batch-margins?shrinkagePct=${encodeURIComponent(shrinkagePct)}` : '/api/economics/batch-margins'
+  ),
+  getExpenses: (batchId = null) => request(batchId ? `/api/economics/expenses?batchId=${encodeURIComponent(batchId)}` : '/api/economics/expenses'),
+  createExpense: (data) => request('/api/economics/expenses', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  deleteExpense: (id) => request(`/api/economics/expenses/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  })
 };
 
 // ==================== AUTENTICACIÓN Y SESIÓN ====================

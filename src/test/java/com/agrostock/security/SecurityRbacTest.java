@@ -123,19 +123,21 @@ class SecurityRbacTest {
     }
 
     @Test
-    @DisplayName("TenantFilter debe usar encabezado X-Tenant-ID como fallback si no hay autenticación")
-    void testTenantFilter_WithHeaderFallback() throws Exception {
-        UUID tenantId = UUID.randomUUID();
+    @DisplayName("TenantFilter debe ignorar encabezado X-Tenant-ID falsificado si no hay autenticación")
+    void testTenantFilter_IgnoresSpoofedHeaderWithoutAuth() throws Exception {
+        UUID spoofedTenantId = UUID.randomUUID();
         TenantFilter filter = new TenantFilter();
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("X-Tenant-ID", tenantId.toString());
+        request.addHeader("X-Tenant-ID", spoofedTenantId.toString());
 
         MockHttpServletResponse response = new MockHttpServletResponse();
-        MockFilterChain chain = new MockFilterChain();
+        AtomicReference<UUID> seenDuringRequest = new AtomicReference<>();
+        jakarta.servlet.FilterChain chain = (req, res) -> seenDuringRequest.set(TenantContext.getTenantId());
 
         filter.doFilter(request, response, chain);
 
-        assertNull(TenantContext.getTenantId()); // Limpiado en finally
+        assertNull(seenDuringRequest.get(), "Un header X-Tenant-ID sin autenticación nunca debe fijar TenantContext");
+        assertNull(TenantContext.getTenantId());
     }
 
     @Test

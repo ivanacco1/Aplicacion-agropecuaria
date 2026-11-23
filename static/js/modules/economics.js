@@ -17,10 +17,10 @@ export async function loadDashboardIntelligencePreview() {
     if (readyEl) readyEl.textContent = `${data.total_ready_for_slaughter} listos para venta`;
     if (badgeEl) {
       if (data.total_ready_for_slaughter > 0) {
-        badgeEl.textContent = `🎯 ${data.total_ready_for_slaughter} Faena Inmediata`;
+        badgeEl.innerHTML = `<i data-lucide="check-circle-2" class="w-3 h-3 mr-1 inline"></i>${data.total_ready_for_slaughter} Faena Inmediata`; if (window.lucide) lucide.createIcons();
         badgeEl.className = 'text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full';
       } else {
-        badgeEl.textContent = `🌱 En Engorde (~${data.average_days_to_finish}d)`;
+        badgeEl.innerHTML = `<i data-lucide="sprout" class="w-3 h-3 mr-1 inline"></i>En Engorde (~${data.average_days_to_finish}d)`; if (window.lucide) lucide.createIcons();
         badgeEl.className = 'text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full';
       }
     }
@@ -167,7 +167,12 @@ export function renderIntelAnimalsTable(list) {
       badgeClass = 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800';
     }
 
-    const gdpText = a.gdp_kg_day != null ? `${a.gdp_kg_day > 0 ? '+' : ''}${a.gdp_kg_day.toFixed(2)} kg/d` : 'Sin datos';
+    const gdpText = a.gdp_kg_day != null ? `${a.gdp_kg_day > 0 ? '+' : ''}${a.gdp_kg_day.toFixed(2)} kg/d` : 'Sin datos (≥2 pesajes)';
+    const daysText = a.days_to_slaughter == null ? '—' : (a.days_to_slaughter <= 0 ? '🎯 0 días' : `${a.days_to_slaughter} días`);
+    const projDateText = a.projected_slaughter_date || 'Faltan pesajes';
+    if (a.status_code === 'INSUFFICIENT_DATA') {
+      badgeClass = 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700';
+    }
 
     return `
       <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
@@ -183,9 +188,9 @@ export function renderIntelAnimalsTable(list) {
         </td>
         <td class="py-3 px-3 font-bold text-slate-900 dark:text-white">${a.weight_kg} kg</td>
         <td class="py-3 px-3 text-slate-500">${a.target_weight_kg} kg</td>
-        <td class="py-3 px-3 font-mono font-bold ${a.gdp_kg_day < 0 ? 'text-rose-600' : 'text-slate-700 dark:text-slate-300'}">${gdpText}</td>
-        <td class="py-3 px-3 font-bold">${a.days_to_slaughter <= 0 ? '🎯 0 días' : `${a.days_to_slaughter} días`}</td>
-        <td class="py-3 px-3 font-mono text-slate-500">${a.projected_slaughter_date}</td>
+        <td class="py-3 px-3 font-mono font-bold ${a.gdp_kg_day != null && a.gdp_kg_day < 0 ? 'text-rose-600' : 'text-slate-700 dark:text-slate-300'}">${gdpText}</td>
+        <td class="py-3 px-3 font-bold">${daysText}</td>
+        <td class="py-3 px-3 font-mono text-slate-500">${projDateText}</td>
         <td class="py-3 px-3 text-slate-500">${a.daily_intake_kg_dm} kg MS/d</td>
         <td class="py-3 px-4 text-right">
           <span class="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider inline-block ${badgeClass}">
@@ -212,22 +217,66 @@ export function filterIntelAnimals() {
   renderIntelAnimalsTable(filtered);
 }
 
+export function getSelectedShrinkagePct() {
+  const sel = document.getElementById('econShrinkageSelect');
+  if (sel) {
+    const val = parseFloat(sel.value);
+    if (!isNaN(val)) return val;
+  }
+  const saved = parseFloat(localStorage.getItem('agrostock_shrinkage_pct'));
+  return !isNaN(saved) ? saved : 6.0;
+}
+
+export function onShrinkageChange() {
+  const pct = getSelectedShrinkagePct();
+  localStorage.setItem('agrostock_shrinkage_pct', String(pct));
+  loadEconomicsData();
+  loadDashboardEconomicsPreview();
+}
+
 export async function loadEconomicsData() {
   try {
-    const [s, prices, batches] = await Promise.all([
-      economicsApi.getSummary(),
+    const savedShrinkage = localStorage.getItem('agrostock_shrinkage_pct');
+    const sel = document.getElementById('econShrinkageSelect');
+    if (sel && savedShrinkage != null && sel.value !== savedShrinkage) {
+      sel.value = savedShrinkage;
+    }
+    const shrinkagePct = getSelectedShrinkagePct();
+
+    const [s, prices, batches, expenses] = await Promise.all([
+      economicsApi.getSummary(shrinkagePct),
       economicsApi.getMarketPrices(),
-      economicsApi.getBatchMargins()
+      economicsApi.getBatchMargins(shrinkagePct),
+      economicsApi.getExpenses().catch(() => [])
     ]);
 
     if (s) {
-      document.getElementById('econTotalValuation').textContent = `$${(s.total_livestock_valuation || 0).toLocaleString('es-AR')}`;
-      document.getElementById('econTotalWeight').textContent = `${(s.total_weight_kg || 0).toLocaleString('es-AR')} kg en pie (${s.total_heads} cab)`;
+      const netVal = s.net_livestock_valuation ?? s.total_livestock_valuation ?? 0;
+      const grossVal = s.gross_livestock_valuation ?? s.total_livestock_valuation ?? 0;
+      const netKg = s.net_commercial_weight_kg ?? s.total_weight_kg ?? 0;
+      const grossKg = s.gross_live_weight_kg ?? s.total_weight_kg ?? 0;
+      const netMargin = s.net_commercial_margin ?? s.projected_gross_margin ?? 0;
+      const netMarginPct = s.net_commercial_margin_pct ?? s.projected_gross_margin_pct ?? 0;
+
+      document.getElementById('econTotalValuation').textContent = `$${netVal.toLocaleString('es-AR')}`;
+      const grossSubEl = document.getElementById('econGrossValuationSub');
+      if (grossSubEl) {
+        grossSubEl.textContent = `Bruto campo: $${grossVal.toLocaleString('es-AR')} (-${s.shrinkage_pct ?? shrinkagePct}% desb.)`;
+      }
+      document.getElementById('econTotalWeight').textContent = `${netKg.toLocaleString('es-AR')} kg netos (${grossKg.toLocaleString('es-AR')} kg brutos • ${s.total_heads} cab)`;
       document.getElementById('econAvgPriceKg').textContent = `$${(s.weighted_avg_price_per_kg || 0).toLocaleString('es-AR')}`;
-      document.getElementById('econValuePerHead').textContent = `$${(s.avg_value_per_head || 0).toLocaleString('es-AR')}`;
-      document.getElementById('econGrossMargin').textContent = `$${(s.projected_gross_margin || 0).toLocaleString('es-AR')}`;
-      document.getElementById('econGrossMarginPct').textContent = `${s.projected_gross_margin_pct}% s/ventas`;
+      document.getElementById('econValuePerHead').textContent = `$${(s.net_avg_value_per_head ?? s.avg_value_per_head ?? 0).toLocaleString('es-AR')}`;
+      document.getElementById('econGrossMargin').textContent = `$${netMargin.toLocaleString('es-AR')}`;
+      document.getElementById('econGrossMarginPct').textContent = `${netMarginPct}% s/neto`;
       document.getElementById('econCostPerKg').textContent = `$${(s.cost_per_kg_produced || 0).toLocaleString('es-AR')}`;
+    }
+
+    // Poblar selector de lotes para registro de gastos directos
+    const expBatchSelect = document.getElementById('expenseBatchSelect');
+    if (expBatchSelect && state.batches) {
+      const currentVal = expBatchSelect.value;
+      expBatchSelect.innerHTML = state.batches.map(b => `<option value="${b.id}">${b.name} (${b.head_count} cab)</option>`).join('');
+      if (currentVal) expBatchSelect.value = currentVal;
     }
 
     if (prices) {
@@ -262,10 +311,16 @@ export async function loadEconomicsData() {
             </td>
             <td class="py-3 px-3 text-slate-600 dark:text-slate-300 font-medium">${b.category_name}</td>
             <td class="py-3 px-3 font-bold">${b.head_count} cab</td>
-            <td class="py-3 px-3 font-bold text-emerald-600 dark:text-emerald-400">$${(b.valuation || 0).toLocaleString('es-AR')}</td>
-            <td class="py-3 px-3 font-mono text-slate-500">$${(b.health_expenses || 0).toLocaleString('es-AR')}</td>
+            <td class="py-3 px-3 font-bold text-emerald-600 dark:text-emerald-400">
+              <span>$${(b.net_valuation ?? b.valuation ?? 0).toLocaleString('es-AR')}</span>
+              <span class="text-[10px] text-slate-400 font-normal block">Bruto: $${(b.valuation || 0).toLocaleString('es-AR')}</span>
+            </td>
+            <td class="py-3 px-3 font-mono text-slate-500">
+              <span>$${((b.health_expenses || 0) + (b.direct_expenses || 0)).toLocaleString('es-AR')}</span>
+              <span class="text-[10px] text-slate-400 block">San: $${(b.health_expenses || 0).toLocaleString('es-AR')} • Dir: $${(b.direct_expenses || 0).toLocaleString('es-AR')}</span>
+            </td>
             <td class="py-3 px-4 text-right">
-              <span class="font-bold text-slate-900 dark:text-white block">$${(b.estimated_margin || 0).toLocaleString('es-AR')}</span>
+              <span class="font-bold ${(b.estimated_margin || 0) < 0 ? 'text-rose-600' : 'text-slate-900 dark:text-white'} block">$${(b.estimated_margin || 0).toLocaleString('es-AR')}</span>
               <span class="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">$${(b.margin_per_head || 0).toLocaleString('es-AR')} /cab</span>
             </td>
           </tr>
@@ -273,12 +328,101 @@ export async function loadEconomicsData() {
       }
     }
 
+    renderExpensesList(expenses || []);
+
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
       window.lucide.createIcons();
     }
   } catch (err) {
     console.error('Error al cargar datos económicos:', err);
     showToast('Error al cargar datos financieros', 'error');
+  }
+}
+
+export function renderExpensesList(expenses) {
+  const listEl = document.getElementById('econExpensesList');
+  if (!listEl) return;
+
+  if (!expenses || expenses.length === 0) {
+    listEl.innerHTML = `<div class="p-4 text-center text-xs text-slate-400 font-medium">Sin gastos directos registrados aún. Carga facturas de alimento, rollos, compras o fletes para calcular el resultado real.</div>`;
+    return;
+  }
+
+  const typeLabels = {
+    alimentacion: '🌾 Alimentación',
+    rollos_forraje: '🚜 Rollos / Forraje',
+    compra_hacienda: '🐄 Compra Hacienda',
+    flete: '🚚 Flete / Traslado',
+    mano_obra: '👷 Mano de Obra',
+    otros: '🧾 Otros'
+  };
+
+  listEl.innerHTML = expenses.map(e => `
+    <div class="flex items-center justify-between p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+      <div class="min-w-0 pr-2">
+        <div class="flex items-center space-x-2">
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">${typeLabels[e.expense_type] || e.expense_type}</span>
+          <span class="text-xs font-bold text-slate-900 dark:text-white truncate">${e.batch_name}</span>
+          <span class="text-[10px] text-slate-400 font-mono">${e.expense_date || ''}</span>
+        </div>
+        <p class="text-xs text-slate-600 dark:text-slate-300 mt-1 truncate">${e.description}</p>
+      </div>
+      <div class="flex items-center space-x-3 flex-shrink-0">
+        <span class="text-sm font-black font-mono text-rose-600 dark:text-rose-400">-$${(e.amount || 0).toLocaleString('es-AR')}</span>
+        <button onclick="window.deleteBatchExpense('${e.id}')" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg transition" title="Eliminar gasto">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+  `).join('');
+}
+
+export async function submitBatchExpense() {
+  const batchId = document.getElementById('expenseBatchSelect')?.value;
+  const expenseType = document.getElementById('expenseTypeSelect')?.value || 'alimentacion';
+  const description = document.getElementById('expenseDescInput')?.value.trim();
+  const amount = parseFloat(document.getElementById('expenseAmountInput')?.value);
+
+  if (!batchId) {
+    showToast('Selecciona un lote', 'error');
+    return;
+  }
+  if (!description) {
+    showToast('Ingresa una descripción para el gasto', 'error');
+    return;
+  }
+  if (isNaN(amount) || amount <= 0) {
+    showToast('Ingresa un monto válido mayor a 0', 'error');
+    return;
+  }
+
+  try {
+    await economicsApi.createExpense({
+      batch_id: batchId,
+      expense_type: expenseType,
+      description,
+      amount
+    });
+    const descEl = document.getElementById('expenseDescInput');
+    const amtEl = document.getElementById('expenseAmountInput');
+    if (descEl) descEl.value = '';
+    if (amtEl) amtEl.value = '';
+    showToast('Gasto directo imputado al lote', 'success');
+    await loadEconomicsData();
+    await loadDashboardEconomicsPreview();
+  } catch (e) {
+    showToast(e.message || 'Error al registrar el gasto directo', 'error');
+  }
+}
+
+export async function deleteBatchExpense(id) {
+  try {
+    await economicsApi.deleteExpense(id);
+    showToast('Gasto eliminado', 'info');
+    await loadEconomicsData();
+    await loadDashboardEconomicsPreview();
+  } catch (e) {
+    showToast(e.message || 'Error al eliminar gasto', 'error');
   }
 }
 

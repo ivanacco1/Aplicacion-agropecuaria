@@ -94,23 +94,37 @@ public class IntelligenceService {
             }
 
             item.put("gdp_kg_day", gdp);
-            double effectiveGdp = (gdp != null && gdp > 0.1) ? gdp : 0.65; // 0.65 kg/día base referencial de pastura/suplemento
 
-            // Proyección de días a faena
-            long daysToSlaughter = (long) Math.ceil(kgRemaining / effectiveGdp);
-            LocalDate projectedDate = today.plusDays(daysToSlaughter);
+            // Proyección aritmética estrictamente basada en pesajes reales (sin fallback mágico 0.65 kg/d)
+            Long daysToSlaughter = null;
+            String projectedDateStr = null;
+            Long totalForageNeeded = null;
+            if (currentWeight >= targetWeight) {
+                daysToSlaughter = 0L;
+                projectedDateStr = today.toString();
+                totalForageNeeded = 0L;
+            } else if (gdp != null && gdp > 0.05) {
+                daysToSlaughter = (long) Math.ceil(kgRemaining / gdp);
+                projectedDateStr = today.plusDays(daysToSlaughter).toString();
+                totalForageNeeded = Math.round(daysToSlaughter * dailyIntakeKgDm);
+            }
             item.put("days_to_slaughter", daysToSlaughter);
-            item.put("projected_slaughter_date", projectedDate.toString());
-            item.put("total_forage_needed_kg_dm", Math.round(daysToSlaughter * dailyIntakeKgDm));
+            item.put("projected_slaughter_date", projectedDateStr);
+            item.put("total_forage_needed_kg_dm", totalForageNeeded);
 
-            // Clasificación de estado
+            // Clasificación determinística de estado
             if (currentWeight >= targetWeight) {
                 readyCount++;
                 item.put("status_code", "listo_para_faena");
-                item.put("status_badge", "🎯 Listo para Faena / Venta");
+                item.put("status_badge", "🎯 Peso Objetivo Alcanzado");
                 item.put("status_color", "emerald");
-                item.put("recommendation", "Peso objetivo alcanzado (" + currentWeight + " kg). Programar venta inmediata para maximizar margen.");
-            } else if (gdp != null && gdp < 0) {
+                item.put("recommendation", "Peso objetivo alcanzado (" + currentWeight + " kg). Apto para evaluar venta/faena.");
+            } else if (gdp == null) {
+                item.put("status_code", "INSUFFICIENT_DATA");
+                item.put("status_badge", "📏 Faltan Pesajes (≥2 req.)");
+                item.put("status_color", "slate");
+                item.put("recommendation", "Registrar al menos 2 pesajes reales para calcular GDP y proyección aritmética.");
+            } else if (gdp < 0) {
                 anomalyCount++;
                 item.put("status_code", "alerta_perdida_peso");
                 item.put("status_badge", "🚨 Pérdida de Peso (" + gdp + " kg/d)");
@@ -124,14 +138,14 @@ public class IntelligenceService {
                     "type", "Pérdida de Peso",
                     "severity", "alta",
                     "detail", "Perdió " + Math.abs(gdp) + " kg/día respecto al pesaje previo. Peso actual: " + currentWeight + " kg.",
-                    "action_required", "Aislar en corral de observación y aplicar análisis coprológico / antibiótico."
+                    "action_required", "Aislar en corral de observación y realizar revisión veterinaria."
                 ));
-            } else if (gdp != null && gdp < 0.20 && currentWeight < targetWeight) {
+            } else if (gdp < 0.20) {
                 anomalyCount++;
                 item.put("status_code", "estancado");
                 item.put("status_badge", "⚠️ Ganancia Mínima (" + gdp + " kg/d)");
                 item.put("status_color", "amber");
-                item.put("recommendation", "Ganancia insuficiente. Evaluar rotación a pastura con mayor proteína o suplementación con grano.");
+                item.put("recommendation", "Ganancia insuficiente según pesajes reales. Evaluar oferta forrajera o suplementación.");
 
                 anomalies.add(Map.of(
                     "animal_id", animalId,
@@ -139,17 +153,19 @@ public class IntelligenceService {
                     "name", r.get("name") != null ? r.get("name") : "Sin nombre",
                     "type", "Estancamiento Forrajero",
                     "severity", "media",
-                    "detail", "Ganancia de solo " + gdp + " kg/día (por debajo del umbral de 0.40 kg/d).",
-                    "action_required", "Revisar carga del potrero y reforzar aporte energético."
+                    "detail", "Ganancia real de " + gdp + " kg/día (por debajo del umbral de 0.20 kg/d).",
+                    "action_required", "Revisar carga del potrero y disponibilidad forrajera."
                 ));
             } else {
                 fatteningCount++;
-                totalProjectedDaysSum += daysToSlaughter;
-                countWithDays++;
+                if (daysToSlaughter != null) {
+                    totalProjectedDaysSum += daysToSlaughter;
+                    countWithDays++;
+                }
                 item.put("status_code", "en_engorde");
-                item.put("status_badge", "🌱 En Engorde (" + daysToSlaughter + " días restantes)");
+                item.put("status_badge", "🌱 En Engorde (" + (daysToSlaughter != null ? daysToSlaughter + "d estim." : "en curso") + ")");
                 item.put("status_color", "sky");
-                item.put("recommendation", "Crecimiento sostenido. Mantener régimen actual de pastoreo.");
+                item.put("recommendation", "Ganancia real sostenida (" + gdp + " kg/d). Proyección aritmética simple sujeta a variación forrajera.");
             }
 
             projections.add(item);
@@ -370,7 +386,7 @@ public class IntelligenceService {
                 blockedAnimals.add(ba);
             }
 
-            // Buscar animales sustitutos LIMPIOS de igual categoría en otros potreros
+            // Buscar animales sustitutos LIMPIOS de igual categoría excluyendo lotes con carencia activa
             Optional<String> categoryIdOpt = jdbcClient.sql("SELECT category_id FROM livestock_batches WHERE id = ?")
                     .param(batchId).query(String.class).optional();
 
@@ -380,9 +396,16 @@ public class IntelligenceService {
                     FROM individual_animals a
                     JOIN livestock_batches lb ON a.batch_id = lb.id
                     JOIN paddocks p ON lb.paddock_id = p.id
-                    WHERE a.category_id = ? AND a.batch_id != ? AND a.status = 'activo'
+                    WHERE a.category_id = ?
+                      AND a.batch_id != ?
+                      AND a.status = 'activo'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM health_events he
+                          WHERE he.batch_id = a.batch_id
+                            AND he.withdrawal_end_date >= ?
+                      )
                     LIMIT 20
-                """).params(categoryIdOpt.get(), batchId).query().listOfRows();
+                """).params(categoryIdOpt.get(), batchId, today.toString()).query().listOfRows();
             }
         }
 
