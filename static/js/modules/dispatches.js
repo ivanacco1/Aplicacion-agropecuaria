@@ -65,7 +65,7 @@ async function refreshDispatchWithdrawalStatus(batchId) {
           <p class="text-xs text-rose-800 font-semibold mt-1">
             ${check.warning_message}
           </p>
-          <span class="inline-block mt-2 text-[11px] font-black bg-rose-600 text-white px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+          <span class="inline-block mt-2 text-[11px] font-black bg-rose-600 text-white px-2.5 py-0.5 rounded uppercase tracking-wider">
             Bloqueo Estricto (HTTP 422) — No Apto para Faena
           </span>
         </div>
@@ -76,7 +76,7 @@ async function refreshDispatchWithdrawalStatus(batchId) {
         submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
       }
     } else {
-      noticeEl.className = "p-3 rounded-xl border-2 bg-emerald-50 border-emerald-400 text-emerald-950 flex items-center space-x-2";
+      noticeEl.className = "p-3 rounded-md border-2 bg-emerald-50 border-emerald-400 text-emerald-950 flex items-center space-x-2";
       noticeEl.innerHTML = `
         <span class="text-xl">✅</span>
         <span class="text-xs font-bold text-emerald-900">${selectedIds.length > 0 ? `${selectedIds.length} caravana(s) seleccionadas aptas para traslado y faena.` : 'Hacienda apta para traslado y faena. Sin carencias farmacológicas vigentes.'}</span>
@@ -176,11 +176,11 @@ export function renderDispatches() {
         <td class="py-3 px-4 text-center font-bold text-slate-700">${d.total_weight_kg ? d.total_weight_kg.toLocaleString() + ' kg' : '-'}</td>
         <td class="py-3 px-4 text-center">
           ${isWithdrawal ? `
-            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-black bg-rose-100 text-rose-800 border border-rose-300">
+            <span class="inline-flex items-center px-2.5 py-1 rounded text-xs font-black bg-rose-100 text-rose-800 border border-rose-300">
               ⚠️ En Carencia
             </span>
           ` : `
-            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+            <span class="inline-flex items-center px-2.5 py-1 rounded text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
               🟢 Apto Faena
             </span>
           `}
@@ -378,10 +378,10 @@ export async function viewDispatchReceipt(idOrNumber) {
     const healthText = document.getElementById('receiptHealthText');
     if (healthBox && healthText) {
       if (data.has_active_withdrawal === 1) {
-        healthBox.className = "border-2 border-rose-400 rounded-2xl p-4 bg-rose-50 space-y-1.5 text-rose-950";
+        healthBox.className = "border-2 border-rose-400 rounded-lg p-4 bg-rose-50 space-y-1.5 text-rose-950";
         healthText.innerHTML = `<strong>⚠️ ADVERTENCIA DE CARENCIA SANITARIA:</strong> ${data.withdrawal_warning_text}`;
       } else {
-        healthBox.className = "border-2 border-slate-300 rounded-2xl p-4 bg-slate-50 space-y-1.5";
+        healthBox.className = "border-2 border-slate-300 rounded-lg p-4 bg-slate-50 space-y-1.5";
         healthText.textContent = "Se certifica que la tropa arriba detallada no presenta síntomas clínicos de enfermedades infectocontagiosas ni ectoparasitarias. Se ha cumplido con los tiempos de retiro y carencia de los productos veterinarios aplicados, según la normativa vigente de SENASA.";
       }
     }

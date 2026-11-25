@@ -22,10 +22,17 @@ public class AnimalController {
     }
 
     @GetMapping
-    public List<Map<String, Object>> getAnimals(
+    public Object getAnimals(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String category_id,
-            @RequestParam(required = false) String paddock_id) {
+            @RequestParam(required = false) String paddock_id,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        if (page != null || size != null) {
+            int safePage = page != null ? page : 0;
+            int safeSize = size != null ? size : 50;
+            return animalService.getAnimalsPaged(q, category_id, paddock_id, safePage, safeSize);
+        }
         return animalService.getAllAnimals(q, category_id, paddock_id);
     }
 

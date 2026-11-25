@@ -18,7 +18,8 @@ export const TAB_GROUPS = [
     parentTab: 'hacienda',
     items: [
       { id: 'hacienda', label: 'Lotes & Vacas', icon: 'layers' },
-      { id: 'croquis', label: 'Croquis 2D', icon: 'map' }
+      { id: 'croquis', label: 'Croquis 2D', icon: 'map' },
+      { id: 'cria', label: 'Cría & Reproducción', icon: 'heart-pulse' }
     ]
   },
   {
@@ -39,7 +40,7 @@ export const TAB_GROUPS = [
   }
 ];
 
-const FIELD_TABS = ['manga', 'hacienda', 'croquis', 'caravanas', 'sanidad', 'plan_sanitario', 'tratamientos', 'farmacia'];
+const FIELD_TABS = ['manga', 'hacienda', 'croquis', 'cria', 'caravanas', 'sanidad', 'plan_sanitario', 'tratamientos', 'farmacia'];
 
 function getTabGroup(tabName) {
   return TAB_GROUPS.find(g => g.items.some(item => item.id === tabName)) || null;
@@ -203,6 +204,7 @@ export function switchTab(tabName, options = {}) {
     croquis: 'Hacienda / Croquis 2D',
     graficos: 'Inicio / Gráficos & KPI',
     hacienda: 'Hacienda & Potreros',
+    cria: 'Hacienda / Cría & Reproducción',
     farmacia: 'Sanidad / Comida y Remedios',
     sanidad: 'Sanidad / Vacunar y Curar',
     plan_sanitario: 'Sanidad / Plan Sanitario Preventivo',
@@ -561,7 +563,7 @@ import { syncOfflineQueue, updatePendingSyncBadge } from '../utils/offlineQueue.
 
 export function initServiceWorker(onSyncedCallback) {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/static/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
     navigator.serviceWorker.addEventListener('message', (event) => {
       if (event.data && event.data.type === 'SYNC_OFFLINE_OUTBOX') {
         syncOfflineQueue(onSyncedCallback);
@@ -578,7 +580,7 @@ export function initOnlineListener(onSyncedCallback) {
   function update() {
     if (navigator.onLine) {
       if (badge) {
-        badge.className = "hidden sm:inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30";
+        badge.className = "hidden sm:inline-flex items-center px-3 py-1 rounded text-xs font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30";
         badge.innerHTML = '<span class="w-2.5 h-2.5 mr-2 bg-emerald-400 rounded-full animate-pulse"></span> Conectado';
       }
       if (sidebarDot) sidebarDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
@@ -586,7 +588,7 @@ export function initOnlineListener(onSyncedCallback) {
       syncOfflineQueue(onSyncedCallback);
     } else {
       if (badge) {
-        badge.className = "hidden sm:inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30";
+        badge.className = "hidden sm:inline-flex items-center px-3 py-1 rounded text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30";
         badge.innerHTML = '<span class="w-2.5 h-2.5 mr-2 bg-amber-400 rounded-full"></span> Sin Conexión';
       }
       if (sidebarDot) sidebarDot.className = 'w-2 h-2 rounded-full bg-amber-500';

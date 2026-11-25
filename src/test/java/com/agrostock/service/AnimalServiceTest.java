@@ -182,4 +182,34 @@ class AnimalServiceTest {
         assertEquals("individual", animal.get("withdrawal_source"));
         assertEquals("Oxitetraciclina LA", animal.get("withdrawal_medicine"));
     }
+
+    @Test
+    @DisplayName("Debe paginar animales correctamente respetando filtros y total")
+    void testGetAnimalsPaged() {
+        animalService.createAnimal(new AnimalCreate(
+                "AR-001", null, null, null, "Uno", "Angus", "macho",
+                "2024-01-01", 300.0, null, null, "normal", null, null, null, 420.0
+        ));
+        animalService.createAnimal(new AnimalCreate(
+                "AR-002", null, null, null, "Dos", "Angus", "hembra",
+                "2024-01-02", 280.0, null, null, "normal", null, null, null, 420.0
+        ));
+        animalService.createAnimal(new AnimalCreate(
+                "AR-003", null, null, null, "Tres", "Hereford", "macho",
+                "2024-01-03", 310.0, null, null, "normal", null, null, null, 420.0
+        ));
+
+        Map<String, Object> page0 = animalService.getAnimalsPaged(null, null, null, 0, 2);
+        assertEquals(3L, ((Number) page0.get("total")).longValue());
+        assertEquals(2, ((Number) page0.get("totalPages")).intValue());
+        assertEquals(0, ((Number) page0.get("page")).intValue());
+        assertEquals(2, ((java.util.List<?>) page0.get("items")).size());
+
+        Map<String, Object> page1 = animalService.getAnimalsPaged(null, null, null, 1, 2);
+        assertEquals(1, ((java.util.List<?>) page1.get("items")).size());
+
+        Map<String, Object> filtered = animalService.getAnimalsPaged("Hereford", null, null, 0, 10);
+        assertEquals(1L, ((Number) filtered.get("total")).longValue());
+        assertEquals(1, ((java.util.List<?>) filtered.get("items")).size());
+    }
 }

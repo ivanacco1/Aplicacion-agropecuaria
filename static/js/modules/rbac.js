@@ -4,17 +4,17 @@ import { showToast, hapticFeedback } from '../utils/helpers.js';
 export const ROLE_TABS = {
   OWNER: [
     'dashboard', 'inteligencia', 'finanzas', 'graficos',
-    'manga', 'croquis', 'hacienda', 'caravanas',
+    'manga', 'croquis', 'hacienda', 'cria', 'caravanas',
     'sanidad', 'plan_sanitario', 'tratamientos', 'farmacia', 'guias', 'historial'
   ],
   VET: [
-    'dashboard', 'sanidad', 'plan_sanitario', 'tratamientos', 'farmacia', 'hacienda', 'guias', 'historial'
+    'dashboard', 'sanidad', 'plan_sanitario', 'tratamientos', 'farmacia', 'hacienda', 'cria', 'guias', 'historial'
   ],
   FOREMAN: [
-    'dashboard', 'manga', 'croquis', 'hacienda', 'caravanas', 'guias', 'historial'
+    'dashboard', 'manga', 'croquis', 'hacienda', 'cria', 'caravanas', 'guias', 'historial'
   ],
   VIEWER: [
-    'dashboard', 'graficos', 'hacienda', 'caravanas', 'historial'
+    'dashboard', 'graficos', 'hacienda', 'cria', 'caravanas', 'historial'
   ]
 };
 

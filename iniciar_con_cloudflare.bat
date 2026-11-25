@@ -6,6 +6,9 @@ echo ============================================================
 echo.
 
 set JAVA_HOME=C:\Program Files\Java\jdk-25
+if "%JWT_SECRET%"=="" (
+    for /f "delims=" %%i in ('powershell -NoProfile -Command "$b = New-Object byte[] 32; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)"') do set "JWT_SECRET=%%i"
+)
 
 echo [1/2] Iniciando servidor Java en el puerto 8000 (Modo Seguro Produccion: Auto-Auth DESACTIVADO)...
 start /B "AgroStock-Java" "%JAVA_HOME%\bin\java.exe" -jar "target\agrostock-backend-1.0.0.jar" --server.port=8000 --security.auto-dev-auth=false

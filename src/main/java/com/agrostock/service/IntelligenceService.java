@@ -188,27 +188,198 @@ public class IntelligenceService {
     }
 
     /**
+     * Calcula el Equivalente Vaca (EV) por cabeza considerando categoría y estado fisiológico (INTA / Cocimano)
+     */
+    public static double calculatePhysiologicalEvPerHead(String categoryName, String physiologicalState, double weightKg) {
+        String state = physiologicalState != null ? physiologicalState.trim().toLowerCase() : "general";
+        String cat = categoryName != null ? categoryName.trim().toLowerCase() : "";
+
+        double baseEv;
+        double refWeight;
+
+        switch (state) {
+            case "vaca_lactando" -> { baseEv = 1.15; refWeight = 420.0; }
+            case "vaca_gestacion_avanzada" -> { baseEv = 0.90; refWeight = 430.0; }
+            case "vaca_seca" -> { baseEv = 0.75; refWeight = 400.0; }
+            case "recria" -> { baseEv = 0.78; refWeight = 300.0; }
+            case "engorde" -> { baseEv = 0.95; refWeight = 380.0; }
+            default -> {
+                if (cat.contains("toro")) {
+                    baseEv = 1.30; refWeight = 700.0;
+                } else if (cat.contains("vaca")) {
+                    baseEv = 1.00; refWeight = 400.0;
+                } else if (cat.contains("novillito") || cat.contains("vaquillona")) {
+                    baseEv = 0.80; refWeight = 320.0;
+                } else if (cat.contains("novillo")) {
+                    baseEv = 1.00; refWeight = 400.0;
+                } else if (cat.contains("terner")) {
+                    baseEv = 0.60; refWeight = 180.0;
+                } else {
+                    return weightKg > 0 ? Math.round((weightKg / 400.0) * 100.0) / 100.0 : 1.0;
+                }
+            }
+        }
+
+        if (weightKg <= 0) {
+            return baseEv;
+        }
+        double weightFactor = Math.max(0.75, Math.min(1.35, 0.7 + 0.3 * (weightKg / refWeight)));
+        return Math.round((baseEv * weightFactor) * 100.0) / 100.0;
+    }
+
+    public static String getSouthernHemisphereSeason(LocalDate date) {
+        int m = date.getMonthValue();
+        int d = date.getDayOfMonth();
+        if ((m == 12 && d >= 21) || m == 1 || m == 2 || (m == 3 && d < 21)) return "verano";
+        if ((m == 3 && d >= 21) || m == 4 || m == 5 || (m == 6 && d < 21)) return "otono";
+        if ((m == 6 && d >= 21) || m == 7 || m == 8 || (m == 9 && d < 21)) return "invierno";
+        return "primavera";
+    }
+
+    private Map<String, Object> resolveForageProfile(String forageType, String season, Integer overrideMaxGrazing, Integer overrideMinRest) {
+        String type = (forageType != null && !forageType.isBlank()) ? forageType.trim().toLowerCase() : "campo_natural";
+        int defaultMaxGrazing;
+        int defaultMinRest;
+        double dailyGrowthKgHa;
+        String label;
+
+        switch (type) {
+            case "alfalfa" -> {
+                label = "Alfalfa";
+                boolean warm = "primavera".equals(season) || "verano".equals(season);
+                defaultMaxGrazing = warm ? 7 : 10;
+                defaultMinRest = warm ? 25 : 35;
+                dailyGrowthKgHa = warm ? 55.0 : ("otono".equals(season) ? 28.0 : 10.0);
+            }
+            case "verdeo_invierno" -> {
+                label = "Verdeo de Invierno";
+                boolean active = "otono".equals(season) || "invierno".equals(season);
+                defaultMaxGrazing = active ? 10 : 12;
+                defaultMinRest = active ? 22 : 30;
+                dailyGrowthKgHa = active ? 35.0 : 15.0;
+            }
+            case "verdeo_verano" -> {
+                label = "Verdeo de Verano";
+                boolean warm = "primavera".equals(season) || "verano".equals(season);
+                defaultMaxGrazing = warm ? 9 : 14;
+                defaultMinRest = warm ? 20 : 35;
+                dailyGrowthKgHa = warm ? 60.0 : 12.0;
+            }
+            case "pastura_consociada" -> {
+                label = "Pastura Consociada";
+                boolean prime = "primavera".equals(season) || "otono".equals(season);
+                defaultMaxGrazing = prime ? 10 : 12;
+                defaultMinRest = prime ? 25 : 32;
+                dailyGrowthKgHa = prime ? 42.0 : 20.0;
+            }
+            case "diferido" -> {
+                label = "Diferido / Reserva";
+                defaultMaxGrazing = 18;
+                defaultMinRest = 45;
+                dailyGrowthKgHa = 5.0;
+            }
+            default -> {
+                type = "campo_natural";
+                label = "Campo Natural";
+                defaultMaxGrazing = 14;
+                defaultMinRest = 30;
+                dailyGrowthKgHa = "primavera".equals(season) || "verano".equals(season) ? 24.0 : 12.0;
+            }
+        }
+
+        int maxGrazing = (overrideMaxGrazing != null && overrideMaxGrazing > 0) ? overrideMaxGrazing : defaultMaxGrazing;
+        int minRest = (overrideMinRest != null && overrideMinRest > 0) ? overrideMinRest : defaultMinRest;
+
+        Map<String, Object> profile = new HashMap<>();
+        profile.put("forage_type", type);
+        profile.put("forage_label", label);
+        profile.put("effective_max_grazing_days", maxGrazing);
+        profile.put("effective_min_rest_days", minRest);
+        profile.put("daily_growth_kg_dm_ha", dailyGrowthKgHa);
+        return profile;
+    }
+
+    /**
      * 2. Recomendador Inteligente de Pastoreo Rotativo (Decision Engine)
      */
     public Map<String, Object> getPastureRotationAdvice() {
         LocalDate today = LocalDate.now();
+        String season = getSouthernHemisphereSeason(today);
 
-        // Consultar potreros ocupados y en descanso
-        List<Map<String, Object>> rawPaddocks = jdbcClient.sql("""
-            SELECT 
-                p.id, p.name, p.hectares, p.status, p.created_at,
-                COALESCE(SUM(lb.head_count), 0) as total_heads,
-                COALESCE(SUM(lb.head_count * CASE 
-                    WHEN lb.average_weight_kg > 0 THEN lb.average_weight_kg 
-                    WHEN lc.average_weight_kg > 0 THEN lc.average_weight_kg 
-                    ELSE 380.0 
-                END), 0.0) as total_weight_kg
-            FROM paddocks p
-            LEFT JOIN livestock_batches lb ON p.id = lb.paddock_id
-            LEFT JOIN livestock_categories lc ON lb.category_id = lc.id
-            GROUP BY p.id
-            ORDER BY p.name ASC
-        """).query().listOfRows();
+        // Consultar lluvias recientes (si existe tabla rainfall_records de Fase 6) para ajustar tasa de rebrote
+        double rainfallFactor = 1.0;
+        double last30dRainMm = -1.0;
+        try {
+            Double mm = jdbcClient.sql("SELECT COALESCE(SUM(millimeters), 0.0) FROM rainfall_records WHERE record_date >= ?")
+                    .param(today.minusDays(30).toString())
+                    .query(Double.class)
+                    .single();
+            if (mm != null) {
+                last30dRainMm = mm;
+                if (mm < 20.0) rainfallFactor = 0.75;
+                else if (mm > 100.0) rainfallFactor = 1.15;
+            }
+        } catch (Exception ignored) {
+            // La tabla rainfall_records se incorpora en Fase 6
+        }
+
+        // Consultar potreros con atributos forrajeros (con fallback para esquemas mínimos)
+        List<Map<String, Object>> rawPaddocks;
+        try {
+            rawPaddocks = jdbcClient.sql("""
+                SELECT 
+                    p.id, p.name, p.hectares, p.status, p.created_at,
+                    COALESCE(p.forage_type, 'campo_natural') as forage_type,
+                    COALESCE(p.estimated_biomass_kg_dm_ha, 1800.0) as estimated_biomass_kg_dm_ha,
+                    COALESCE(p.min_residual_kg_dm_ha, 800.0) as min_residual_kg_dm_ha,
+                    p.max_grazing_days,
+                    p.min_rest_days
+                FROM paddocks p
+                ORDER BY p.name ASC
+            """).query().listOfRows();
+        } catch (Exception ex) {
+            rawPaddocks = jdbcClient.sql("""
+                SELECT p.id, p.name, p.hectares, p.status, p.created_at
+                FROM paddocks p
+                ORDER BY p.name ASC
+            """).query().listOfRows();
+        }
+
+        // Consultar lotes activos con estado fisiológico
+        List<Map<String, Object>> allBatches;
+        try {
+            allBatches = jdbcClient.sql("""
+                SELECT lb.id, lb.paddock_id, lb.name as batch_name, lb.head_count,
+                       COALESCE(lb.physiological_state, 'general') as physiological_state,
+                       CASE WHEN lb.average_weight_kg > 0 THEN lb.average_weight_kg
+                            WHEN lc.average_weight_kg > 0 THEN lc.average_weight_kg
+                            ELSE 380.0 END as effective_weight_kg,
+                       lc.name as category_name
+                FROM livestock_batches lb
+                LEFT JOIN livestock_categories lc ON lb.category_id = lc.id
+                WHERE lb.head_count > 0
+            """).query().listOfRows();
+        } catch (Exception ex) {
+            allBatches = jdbcClient.sql("""
+                SELECT lb.id, lb.paddock_id, lb.name as batch_name, lb.head_count,
+                       'general' as physiological_state,
+                       CASE WHEN lb.average_weight_kg > 0 THEN lb.average_weight_kg
+                            WHEN lc.average_weight_kg > 0 THEN lc.average_weight_kg
+                            ELSE 380.0 END as effective_weight_kg,
+                       lc.name as category_name
+                FROM livestock_batches lb
+                LEFT JOIN livestock_categories lc ON lb.category_id = lc.id
+                WHERE lb.head_count > 0
+            """).query().listOfRows();
+        }
+
+        Map<String, List<Map<String, Object>>> batchesByPaddock = new HashMap<>();
+        for (Map<String, Object> b : allBatches) {
+            String pid = (String) b.get("paddock_id");
+            if (pid != null) {
+                batchesByPaddock.computeIfAbsent(pid, k -> new ArrayList<>()).add(b);
+            }
+        }
 
         List<Map<String, Object>> occupiedPaddocks = new ArrayList<>();
         List<Map<String, Object>> restingPaddocks = new ArrayList<>();
@@ -216,79 +387,136 @@ public class IntelligenceService {
         for (Map<String, Object> r : rawPaddocks) {
             Map<String, Object> p = new HashMap<>(r);
             String paddockId = (String) r.get("id");
-            long heads = ((Number) r.get("total_heads")).longValue();
-            double ha = ((Number) r.get("hectares")).doubleValue();
-            double totalWeight = ((Number) r.get("total_weight_kg")).doubleValue();
+            double ha = r.get("hectares") != null ? ((Number) r.get("hectares")).doubleValue() : 1.0;
 
-            double totalEv = Math.round((totalWeight / 400.0) * 100.0) / 100.0;
-            double stockingEvHa = ha > 0 ? Math.round((totalEv / ha) * 100.0) / 100.0 : 0.0;
+            String forageType = r.get("forage_type") != null ? String.valueOf(r.get("forage_type")) : "campo_natural";
+            double estimatedBiomass = r.get("estimated_biomass_kg_dm_ha") != null
+                    ? ((Number) r.get("estimated_biomass_kg_dm_ha")).doubleValue() : 1800.0;
+            double minResidual = r.get("min_residual_kg_dm_ha") != null
+                    ? ((Number) r.get("min_residual_kg_dm_ha")).doubleValue() : 800.0;
+            Integer overrideMaxGrazing = r.get("max_grazing_days") != null ? ((Number) r.get("max_grazing_days")).intValue() : null;
+            Integer overrideMinRest = r.get("min_rest_days") != null ? ((Number) r.get("min_rest_days")).intValue() : null;
+
+            Map<String, Object> profile = resolveForageProfile(forageType, season, overrideMaxGrazing, overrideMinRest);
+            int maxGrazingDays = ((Number) profile.get("effective_max_grazing_days")).intValue();
+            int minRestDays = ((Number) profile.get("effective_min_rest_days")).intValue();
+            if (rainfallFactor < 1.0) {
+                minRestDays = (int) Math.ceil(minRestDays / rainfallFactor);
+            }
+            String forageLabel = (String) profile.get("forage_label");
+
+            List<Map<String, Object>> paddockBatches = batchesByPaddock.getOrDefault(paddockId, Collections.emptyList());
+            long heads = 0;
+            double totalWeight = 0.0;
+            double totalPhysiologicalEv = 0.0;
+
+            for (Map<String, Object> b : paddockBatches) {
+                long bHeads = ((Number) b.get("head_count")).longValue();
+                double bWeight = ((Number) b.get("effective_weight_kg")).doubleValue();
+                String bCat = (String) b.get("category_name");
+                String bPhys = (String) b.get("physiological_state");
+                double evPerHead = calculatePhysiologicalEvPerHead(bCat, bPhys, bWeight);
+
+                heads += bHeads;
+                totalWeight += bHeads * bWeight;
+                totalPhysiologicalEv += bHeads * evPerHead;
+            }
+
+            totalPhysiologicalEv = Math.round(totalPhysiologicalEv * 100.0) / 100.0;
+            double stockingEvHa = ha > 0 ? Math.round((totalPhysiologicalEv / ha) * 100.0) / 100.0 : 0.0;
+
+            p.put("total_heads", heads);
+            p.put("total_weight_kg", Math.round(totalWeight * 10.0) / 10.0);
+            p.put("total_ev", totalPhysiologicalEv);
             p.put("stocking_ev_ha", stockingEvHa);
+            p.put("forage_type", profile.get("forage_type"));
+            p.put("forage_label", forageLabel);
+            p.put("season", season);
+            p.put("estimated_biomass_kg_dm_ha", estimatedBiomass);
+            p.put("min_residual_kg_dm_ha", minResidual);
+            p.put("effective_max_grazing_days", maxGrazingDays);
+            p.put("effective_min_rest_days", minRestDays);
 
             if (heads > 0) {
-                // Obtener lote
-                Optional<Map<String, Object>> batchOpt = jdbcClient.sql("""
-                    SELECT lb.id, lb.name as batch_name, lc.name as category_name, lb.head_count
-                    FROM livestock_batches lb
-                    JOIN livestock_categories lc ON lb.category_id = lc.id
-                    WHERE lb.paddock_id = ?
-                    LIMIT 1
-                """).param(paddockId).query().listOfRows().stream().findFirst();
+                Map<String, Object> primaryBatch = paddockBatches.get(0);
+                p.put("batch_id", primaryBatch.get("id"));
+                p.put("batch_name", primaryBatch.get("batch_name"));
+                p.put("category_name", primaryBatch.get("category_name"));
+                p.put("head_count", primaryBatch.get("head_count"));
+                p.put("physiological_state", primaryBatch.get("physiological_state"));
 
-                batchOpt.ifPresent(p::putAll);
-
-                // Días de pastoreo
                 Optional<String> lastEntryDateOpt = jdbcClient.sql("""
                     SELECT MAX(movement_date) FROM livestock_movements WHERE destination_paddock_id = ?
                 """).param(paddockId).query(String.class).optional();
 
                 LocalDate entryDate = lastEntryDateOpt.filter(s -> !s.isBlank())
-                        .map(LocalDate::parse)
+                        .map(s -> LocalDate.parse(s.substring(0, 10)))
                         .orElse(today.minusDays(10));
 
                 long days = Math.max(0, ChronoUnit.DAYS.between(entryDate, today));
                 p.put("grazing_days", days);
 
-                // Nivel de urgencia de rotación
-                if (days >= 14 || stockingEvHa > 1.25) {
+                // Balance forrajero real: 1 EV consume ~10.5 kg MS/día
+                double dailyDemandHa = ha > 0 ? (totalPhysiologicalEv * 10.5) / ha : 0.0;
+                double consumableForageHa = Math.max(0.0, estimatedBiomass - minResidual);
+                Long daysOfForageLeft = dailyDemandHa > 0
+                        ? Math.max(0L, Math.round(consumableForageHa / dailyDemandHa) - days)
+                        : null;
+                p.put("daily_forage_demand_kg_dm_ha", Math.round(dailyDemandHa * 10.0) / 10.0);
+                p.put("days_of_forage_left", daysOfForageLeft);
+
+                boolean biomassDepleted = daysOfForageLeft != null && daysOfForageLeft <= 2;
+                boolean biomassLow = daysOfForageLeft != null && daysOfForageLeft <= 5;
+                int warnDays = Math.max(4, maxGrazingDays - 4);
+
+                if (days >= maxGrazingDays || stockingEvHa > 1.25 || biomassDepleted) {
                     p.put("urgency", "CRÍTICA");
                     p.put("urgency_badge", "🔴 Rotación Urgente");
-                    p.put("urgency_reason", "Exceso de permanencia (" + days + " días) o carga elevada (" + stockingEvHa + " EV/ha). Riesgo inminente de sobrepastoreo.");
-                } else if (days >= 8) {
+                    p.put("urgency_reason", String.format(Locale.US,
+                            "%s en %s: %d/%d días máx., carga %.2f EV/ha%s. Riesgo de comprometer el remanente mínimo (%.0f kg MS/ha).",
+                            forageLabel, season, days, maxGrazingDays, stockingEvHa,
+                            daysOfForageLeft != null ? (", ~" + daysOfForageLeft + "d de pasto restante") : "",
+                            minResidual));
+                } else if (days >= warnDays || biomassLow) {
                     p.put("urgency", "MEDIA");
                     p.put("urgency_badge", "🟡 Planificar Próxima");
-                    p.put("urgency_reason", "Consumo forrajero medio alcanzado (" + days + " días). Preparar cambio de potrero en 48-72h.");
+                    p.put("urgency_reason", String.format(Locale.US,
+                            "%s en %s: %d/%d días de ocupación%s. Planificar cambio de potrero.",
+                            forageLabel, season, days, maxGrazingDays,
+                            daysOfForageLeft != null ? (", ~" + daysOfForageLeft + "d de remanente útil") : ""));
                 } else {
                     p.put("urgency", "BAJA");
                     p.put("urgency_badge", "🟢 Estado Óptimo");
-                    p.put("urgency_reason", "Pastura fresca con buen remanente (" + days + " días). No requiere movimiento.");
+                    p.put("urgency_reason", String.format(Locale.US,
+                            "%s con buena disponibilidad (%d/%d días%s).",
+                            forageLabel, days, maxGrazingDays,
+                            daysOfForageLeft != null ? (", ~" + daysOfForageLeft + "d de forraje") : ""));
                 }
 
                 occupiedPaddocks.add(p);
             } else {
-                // Días de descanso
                 Optional<String> lastExitDateOpt = jdbcClient.sql("""
                     SELECT MAX(movement_date) FROM livestock_movements WHERE origin_paddock_id = ?
                 """).param(paddockId).query(String.class).optional();
 
                 LocalDate exitDate = lastExitDateOpt.filter(s -> !s.isBlank())
-                        .map(LocalDate::parse)
+                        .map(s -> LocalDate.parse(s.substring(0, 10)))
                         .orElse(today.minusDays(30));
 
                 long days = Math.max(0, ChronoUnit.DAYS.between(exitDate, today));
                 p.put("rest_days", days);
 
-                // Score agronómico de recuperación (0 a 100)
                 int score;
                 String readiness;
-                if (days >= 30) {
+                if (days >= minRestDays) {
                     score = 95;
-                    readiness = "🌿 Excelente rebrote y disponibilidad de biomasa (Listo para entrar)";
-                } else if (days >= 20) {
+                    readiness = "🌿 Rebrote completo sobre " + forageLabel + " (" + days + "/" + minRestDays + "d en " + season + ")";
+                } else if (days >= Math.round(minRestDays * 0.66)) {
                     score = 75;
-                    readiness = "🌱 Recuperación forrajera adecuada";
+                    readiness = "🌱 Recuperación forrajera intermedia (" + days + "/" + minRestDays + "d)";
                 } else {
                     score = 30;
-                    readiness = "⏳ Rebrote temprano (Esperar más días para consolidar raíz)";
+                    readiness = "⏳ Rebrote temprano en " + forageLabel + " (" + days + "/" + minRestDays + "d req.)";
                 }
                 p.put("readiness_score", score);
                 p.put("readiness_text", readiness);
@@ -318,15 +546,17 @@ public class IntelligenceService {
                 rec.put("batch_name", occ.get("batch_name") != null ? occ.get("batch_name") : "Lote sin nombre");
                 rec.put("head_count", occ.get("total_heads"));
                 rec.put("origin_paddock", occ.get("name"));
+                rec.put("origin_forage", occ.get("forage_label"));
                 rec.put("origin_grazing_days", occ.get("grazing_days"));
                 rec.put("origin_stocking_ev", occ.get("stocking_ev_ha"));
+                rec.put("days_of_forage_left", occ.get("days_of_forage_left"));
 
                 if (bestDestination != null) {
                     rec.put("destination_paddock", bestDestination.get("name"));
                     rec.put("destination_rest_days", bestDestination.get("rest_days"));
                     rec.put("destination_score", bestDestination.get("readiness_score"));
                     rec.put("action_text", "Mover " + occ.get("total_heads") + " cabezas de '" + occ.get("name") + "' hacia '" + bestDestination.get("name") + "'");
-                    rec.put("technical_justification", "El potrero de destino acumula " + bestDestination.get("rest_days") + " días de descanso forrajero con óptimo valor nutritivo. Esto evitará el pisoteo excesivo y permitirá el rebrote radicular en el potrero actual.");
+                    rec.put("technical_justification", "Origen (" + occ.get("forage_label") + ") alcanzó su umbral en " + season + ". Destino (" + bestDestination.get("forage_label") + ") acumula " + bestDestination.get("rest_days") + " días de descanso.");
                 } else {
                     rec.put("destination_paddock", "No hay potreros con descanso suficiente");
                     rec.put("action_text", "Aliviar carga o transferir transitoriamente a Corral de Encierre con rollo/suplementación.");
@@ -338,6 +568,9 @@ public class IntelligenceService {
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
+        result.put("season", season);
+        result.put("rainfall_last_30d_mm", last30dRainMm >= 0 ? last30dRainMm : null);
+        result.put("rainfall_growth_factor", rainfallFactor);
         result.put("occupied_paddocks", occupiedPaddocks);
         result.put("resting_paddocks", restingPaddocks);
         result.put("rotation_recommendations", recommendations);

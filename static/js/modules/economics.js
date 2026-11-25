@@ -18,10 +18,10 @@ export async function loadDashboardIntelligencePreview() {
     if (badgeEl) {
       if (data.total_ready_for_slaughter > 0) {
         badgeEl.innerHTML = `<i data-lucide="check-circle-2" class="w-3 h-3 mr-1 inline"></i>${data.total_ready_for_slaughter} Faena Inmediata`; if (window.lucide) lucide.createIcons();
-        badgeEl.className = 'text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full';
+        badgeEl.className = 'text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded';
       } else {
         badgeEl.innerHTML = `<i data-lucide="sprout" class="w-3 h-3 mr-1 inline"></i>En Engorde (~${data.average_days_to_finish}d)`; if (window.lucide) lucide.createIcons();
-        badgeEl.className = 'text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full';
+        badgeEl.className = 'text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded';
       }
     }
     if (descEl) {
@@ -117,7 +117,7 @@ export async function loadIntelligenceData() {
             <div class="p-4 rounded-xl border ${r.priority === 'alta' ? 'border-rose-400 bg-rose-50/50 dark:bg-rose-950/20 dark:border-rose-800' : 'border-amber-400 bg-amber-50/50 dark:bg-amber-950/20 dark:border-amber-800'} flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div class="space-y-1.5 flex-1">
                 <div class="flex items-center space-x-2">
-                  <span class="text-[10px] uppercase font-black px-2 py-0.5 rounded-full ${r.priority === 'alta' ? 'bg-rose-500 text-white' : 'bg-amber-500 text-white'}">
+                  <span class="text-[10px] uppercase font-black px-2 py-0.5 rounded ${r.priority === 'alta' ? 'bg-rose-500 text-white' : 'bg-amber-500 text-white'}">
                     ${r.priority === 'alta' ? '🔴 Rotación Crítica' : '🟡 Planificar'}
                   </span>
                   <span class="text-xs font-bold text-slate-700 dark:text-slate-300">Lote: ${r.batch_name} (${r.head_count} cab)</span>
@@ -125,7 +125,9 @@ export async function loadIntelligenceData() {
                 <h4 class="text-sm font-black text-slate-900 dark:text-white">${r.action_text}</h4>
                 <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">${r.technical_justification}</p>
                 <div class="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  <span class="bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">Origen: ${r.origin_paddock} (${r.origin_grazing_days}d pastoreo)</span>
+                  <span class="bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">Origen: ${r.origin_paddock} (${r.origin_grazing_days}d pastoreo • ${r.origin_stocking_ev || 0} EV/ha)</span>
+                  ${r.origin_forage ? `<span class="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">🌾 ${r.origin_forage}</span>` : ''}
+                  ${r.days_of_forage_left !== null && r.days_of_forage_left !== undefined ? `<span class="bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800">⏳ ~${r.days_of_forage_left}d forraje útil</span>` : ''}
                   <span class="bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">Destino: ${r.destination_paddock} (${r.destination_rest_days || 0}d descanso)</span>
                 </div>
               </div>
@@ -193,7 +195,7 @@ export function renderIntelAnimalsTable(list) {
         <td class="py-3 px-3 font-mono text-slate-500">${projDateText}</td>
         <td class="py-3 px-3 text-slate-500">${a.daily_intake_kg_dm} kg MS/d</td>
         <td class="py-3 px-4 text-right">
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider inline-block ${badgeClass}">
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider inline-block ${badgeClass}">
             ${a.status_badge}
           </span>
         </td>
@@ -243,11 +245,19 @@ export async function loadEconomicsData() {
     }
     const shrinkagePct = getSelectedShrinkagePct();
 
-    const [s, prices, batches, expenses] = await Promise.all([
+    const [s, prices, batches, expenses, prodResult, settlements, purchases, fixedCosts] = await Promise.all([
       economicsApi.getSummary(shrinkagePct),
       economicsApi.getMarketPrices(),
       economicsApi.getBatchMargins(shrinkagePct),
-      economicsApi.getExpenses().catch(() => [])
+      economicsApi.getExpenses().catch(() => []),
+      economicsApi.getProductionResult({
+        from: document.getElementById('prodFromDate')?.value || '',
+        to: document.getElementById('prodToDate')?.value || '',
+        initialInventoryKg: document.getElementById('prodInitialKgInput')?.value || ''
+      }).catch(() => null),
+      economicsApi.getSettlements().catch(() => []),
+      economicsApi.getPurchases().catch(() => []),
+      economicsApi.getFixedCosts().catch(() => [])
     ]);
 
     if (s) {
@@ -283,7 +293,7 @@ export async function loadEconomicsData() {
       const listEl = document.getElementById('econMarketPricesList');
       if (listEl) {
         listEl.innerHTML = prices.map(p => `
-          <div class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+          <div class="flex items-center justify-between p-2.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
             <div>
               <span class="text-xs font-bold text-slate-800 dark:text-slate-200 block">${p.category_name}</span>
               <span class="text-[10px] text-slate-400">Actualizado: ${(p.updated_at || '').substring(0, 10)}</span>
@@ -329,6 +339,7 @@ export async function loadEconomicsData() {
     }
 
     renderExpensesList(expenses || []);
+    renderProductionResultAndBooks(prodResult, settlements, purchases, fixedCosts);
 
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
       window.lucide.createIcons();
@@ -358,7 +369,7 @@ export function renderExpensesList(expenses) {
   };
 
   listEl.innerHTML = expenses.map(e => `
-    <div class="flex items-center justify-between p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+    <div class="flex items-center justify-between p-3 rounded-md border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
       <div class="min-w-0 pr-2">
         <div class="flex items-center space-x-2">
           <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">${typeLabels[e.expense_type] || e.expense_type}</span>
@@ -451,5 +462,191 @@ export function openBatchMoveModalByName(batchName, destinationPaddockName) {
     if (window.openMovePaddock) window.openMovePaddock(batch.id);
   } else {
     showToast(`Seleccione el lote ${batchName} en la lista`, 'info');
+  }
+}
+
+export function renderProductionResultAndBooks(prodResult, settlements, purchases, fixedCosts) {
+  if (prodResult) {
+    const elKgHa = document.getElementById('prodKgHaYear');
+    const elTotalKg = document.getElementById('prodTotalMeatKg');
+    const elNetSales = document.getElementById('prodNetSales');
+    const elDressing = document.getElementById('prodAvgDressing');
+    const elPurCost = document.getElementById('prodPurchasesCost');
+    const elPurKg = document.getElementById('prodPurchasesKg');
+    const elFixed = document.getElementById('prodFixedCosts');
+    const elGross = document.getElementById('prodGrossMargin');
+    const elNet = document.getElementById('prodNetMargin');
+    const elNetHa = document.getElementById('prodNetMarginHa');
+
+    if (elKgHa) elKgHa.textContent = `${(prodResult.meat_production_kg_ha_year || 0).toLocaleString('es-AR')} kg/ha/año`;
+    if (elTotalKg) elTotalKg.textContent = `${(prodResult.meat_production_kg || 0).toLocaleString('es-AR')} kg totales`;
+    if (elNetSales) elNetSales.textContent = `$${(prodResult.net_sales_revenue || 0).toLocaleString('es-AR')}`;
+    if (elDressing) elDressing.textContent = `Rinde prom: ${prodResult.avg_dressing_pct || 0}%`;
+    if (elPurCost) elPurCost.textContent = `$${(prodResult.total_purchase_cost || 0).toLocaleString('es-AR')}`;
+    if (elPurKg) elPurKg.textContent = `${(prodResult.purchased_weight_kg || 0).toLocaleString('es-AR')} kg comprados`;
+    if (elFixed) elFixed.textContent = `$${(prodResult.fixed_structure_costs || 0).toLocaleString('es-AR')}`;
+    if (elGross) elGross.textContent = `$${(prodResult.productive_gross_margin || 0).toLocaleString('es-AR')}`;
+    if (elNet) elNet.textContent = `$${(prodResult.productive_net_margin || 0).toLocaleString('es-AR')}`;
+    if (elNetHa) elNetHa.textContent = `$${(prodResult.productive_net_margin_per_ha || 0).toLocaleString('es-AR')} / ha`;
+  }
+
+  const settleDispSel = document.getElementById('settleDispatchSelect');
+  if (settleDispSel) {
+    settleDispSel.innerHTML = '<option value="">Sin remito vinculado (venta directa)</option>' +
+      (state.dispatches || []).map(d => `<option value="${d.id}">${d.dispatch_number} — ${d.destination_name} (${d.head_count} cab)</option>`).join('');
+  }
+
+  const settleList = document.getElementById('econSettlementsList');
+  if (settleList) {
+    settleList.innerHTML = (!settlements || settlements.length === 0)
+      ? `<p class="text-slate-400 italic">Sin liquidaciones registradas</p>`
+      : settlements.slice(0, 6).map(s => `
+        <div class="p-2 bg-white rounded-lg border border-slate-200 flex justify-between items-center gap-2">
+          <div class="min-w-0">
+            <span class="font-bold text-slate-900 block truncate">${s.buyer_name} (${s.head_count} cab)</span>
+            <span class="text-[10px] text-slate-500">${s.settlement_date} • ${s.live_weight_kg} kg vivos${s.dressing_pct ? ' • Rinde ' + s.dressing_pct + '%' : ''}</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="font-black text-emerald-700">+$${(s.net_amount || 0).toLocaleString('es-AR')}</span>
+            <button onclick="window.deleteSaleSettlement('${s.id}')" class="text-slate-400 hover:text-rose-600">🗑️</button>
+          </div>
+        </div>
+      `).join('');
+  }
+
+  const purList = document.getElementById('econPurchasesList');
+  if (purList) {
+    purList.innerHTML = (!purchases || purchases.length === 0)
+      ? `<p class="text-slate-400 italic">Sin compras registradas</p>`
+      : purchases.slice(0, 6).map(p => `
+        <div class="p-2 bg-white rounded-lg border border-slate-200 flex justify-between items-center gap-2">
+          <div class="min-w-0">
+            <span class="font-bold text-slate-900 block truncate">${p.supplier_name || 'Compra'} (${p.head_count} cab)</span>
+            <span class="text-[10px] text-slate-500">${p.purchase_date} • ${p.total_weight_kg} kg</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="font-black text-amber-700">-$${(p.total_cost || 0).toLocaleString('es-AR')}</span>
+            <button onclick="window.deleteLivestockPurchase('${p.id}')" class="text-slate-400 hover:text-rose-600">🗑️</button>
+          </div>
+        </div>
+      `).join('');
+  }
+
+  const fcList = document.getElementById('econFixedCostsList');
+  if (fcList) {
+    fcList.innerHTML = (!fixedCosts || fixedCosts.length === 0)
+      ? `<p class="text-slate-400 italic">Sin costos fijos registrados</p>`
+      : fixedCosts.slice(0, 6).map(f => `
+        <div class="p-2 bg-white rounded-lg border border-slate-200 flex justify-between items-center gap-2">
+          <div class="min-w-0">
+            <span class="font-bold text-slate-900 block truncate">${f.description}</span>
+            <span class="text-[10px] text-slate-500">${f.cost_date} • ${f.cost_category}</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="font-black text-rose-700">-$${(f.amount || 0).toLocaleString('es-AR')}</span>
+            <button onclick="window.deleteFixedCost('${f.id}')" class="text-slate-400 hover:text-rose-600">🗑️</button>
+          </div>
+        </div>
+      `).join('');
+  }
+}
+
+export async function submitSaleSettlement() {
+  const buyer_name = document.getElementById('settleBuyerName')?.value.trim();
+  const head_count = parseInt(document.getElementById('settleHeads')?.value, 10);
+  const live_weight_kg = parseFloat(document.getElementById('settleLiveKg')?.value);
+  const dressing_pct = parseFloat(document.getElementById('settleDressingPct')?.value) || null;
+  const price_per_kg = parseFloat(document.getElementById('settlePriceKg')?.value);
+  const deductions = parseFloat(document.getElementById('settleDeductions')?.value) || 0;
+  const price_is_carcass = document.getElementById('settlePriceIsCarcass')?.checked || false;
+  const dispatch_note_id = document.getElementById('settleDispatchSelect')?.value || null;
+
+  try {
+    await economicsApi.createSettlement({
+      dispatch_note_id,
+      buyer_name,
+      head_count,
+      live_weight_kg,
+      dressing_pct,
+      price_per_kg,
+      price_is_carcass,
+      commission_amount: deductions
+    });
+    showToast('Liquidación real registrada', 'success');
+    ['settleBuyerName', 'settleHeads', 'settleLiveKg', 'settlePriceKg', 'settleDeductions'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    await loadEconomicsData();
+  } catch (e) {
+    showToast(e.message || 'Error al registrar liquidación', 'error');
+  }
+}
+
+export async function deleteSaleSettlement(id) {
+  try {
+    await economicsApi.deleteSettlement(id);
+    showToast('Liquidación eliminada', 'info');
+    await loadEconomicsData();
+  } catch (e) {
+    showToast(e.message || 'Error al eliminar liquidación', 'error');
+  }
+}
+
+export async function submitLivestockPurchase() {
+  const supplier_name = document.getElementById('purSupplier')?.value.trim() || null;
+  const head_count = parseInt(document.getElementById('purHeads')?.value, 10);
+  const total_weight_kg = parseFloat(document.getElementById('purTotalKg')?.value);
+  const price_per_kg = parseFloat(document.getElementById('purPriceKg')?.value);
+  const freight_cost = parseFloat(document.getElementById('purExtraCosts')?.value) || 0;
+
+  try {
+    await economicsApi.createPurchase({ supplier_name, head_count, total_weight_kg, price_per_kg, freight_cost });
+    showToast('Compra de hacienda registrada', 'success');
+    ['purSupplier', 'purHeads', 'purTotalKg', 'purPriceKg', 'purExtraCosts'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    await loadEconomicsData();
+  } catch (e) {
+    showToast(e.message || 'Error al registrar compra', 'error');
+  }
+}
+
+export async function deleteLivestockPurchase(id) {
+  try {
+    await economicsApi.deletePurchase(id);
+    showToast('Compra eliminada', 'info');
+    await loadEconomicsData();
+  } catch (e) {
+    showToast(e.message || 'Error al eliminar compra', 'error');
+  }
+}
+
+export async function submitFixedCost() {
+  const cost_category = document.getElementById('fixedCostCategory')?.value || 'otros';
+  const description = document.getElementById('fixedCostDesc')?.value.trim();
+  const amount = parseFloat(document.getElementById('fixedCostAmount')?.value);
+
+  try {
+    await economicsApi.createFixedCost({ cost_category, description, amount });
+    showToast('Costo fijo registrado', 'success');
+    ['fixedCostDesc', 'fixedCostAmount'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    await loadEconomicsData();
+  } catch (e) {
+    showToast(e.message || 'Error al registrar costo fijo', 'error');
+  }
+}
+
+export async function deleteFixedCost(id) {
+  try {
+    await economicsApi.deleteFixedCost(id);
+    showToast('Costo fijo eliminado', 'info');
+    await loadEconomicsData();
+  } catch (e) {
+    showToast(e.message || 'Error al eliminar costo fijo', 'error');
   }
 }

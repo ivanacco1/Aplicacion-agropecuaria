@@ -65,13 +65,13 @@ export async function loadSummary() {
       if (data.active_withdrawals && data.active_withdrawals.length > 0) {
         alertBox.classList.remove('hidden');
         alertList.innerHTML = data.active_withdrawals.map(w => `
-          <div class="bg-white p-3 rounded-xl border border-rose-300 flex flex-col sm:flex-row justify-between sm:items-center gap-2">
+          <div class="bg-white p-3 rounded-md border border-rose-300 flex flex-col sm:flex-row justify-between sm:items-center gap-2">
             <div>
               <span class="font-black text-rose-900 text-base">${w.batch_name}</span>
               <span class="text-xs text-slate-500 font-semibold block">En ${w.paddock_name} | Medicamento: <strong>${w.medicine_name}</strong></span>
             </div>
             <div class="flex items-center space-x-2">
-              <span class="bg-rose-600 text-white text-xs sm:text-sm font-black px-3 py-1 rounded-full whitespace-nowrap">
+              <span class="bg-rose-600 text-white text-xs sm:text-sm font-black px-3 py-1 rounded whitespace-nowrap">
                 Faltan ${w.days_left} días de espera
               </span>
               <span class="text-xs text-rose-700 font-bold hidden sm:inline">(Hasta el ${w.withdrawal_end_date})</span>
@@ -94,14 +94,16 @@ export async function loadSummary() {
         schedBox.classList.remove('hidden');
         schedSummary.textContent = `${overdue} campaña(s) vencida(s) y ${upcoming} próxima(s) en los siguientes 15 días.`;
         schedList.innerHTML = (data.sanitary_alerts || []).slice(0, 4).map(a => `
-          <span class="text-xs font-bold px-2.5 py-1 rounded-lg border ${
+          <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-lg border ${
             a.computed_status === 'vencida'
               ? 'bg-rose-100 border-rose-300 text-rose-900'
               : 'bg-white border-amber-300 text-amber-900'
           }">
-            ${a.computed_status === 'vencida' ? '⚠️' : '📅'} ${a.name} (${a.scheduled_date})
+            <i data-lucide="${a.computed_status === 'vencida' ? 'alert-triangle' : 'calendar'}" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>${a.name} (${a.scheduled_date})</span>
           </span>
         `).join('');
+        if (window.lucide) window.lucide.createIcons({ nodes: [schedList] });
       } else {
         schedBox.classList.add('hidden');
       }
@@ -150,11 +152,11 @@ export async function loadSummary() {
         }[p.stocking_level] || 'bg-slate-100 text-slate-700';
 
         return `
-          <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border-2 border-slate-200 flex flex-col justify-between agro-card">
+          <div class="bg-white p-4 sm:p-5 rounded-lg shadow-sm border-2 border-slate-200 flex flex-col justify-between agro-card">
             <div>
               <div class="flex justify-between items-start mb-1">
                 <h4 class="font-black text-slate-900 text-base sm:text-lg">${p.name}</h4>
-                <span class="text-xs font-black px-2.5 py-1 rounded-full ${isOccupied ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">
+                <span class="text-xs font-black px-2.5 py-1 rounded ${isOccupied ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">
                   ${isOccupied ? 'Ocupado' : 'Libre'}
                 </span>
               </div>
@@ -163,7 +165,7 @@ export async function loadSummary() {
                 <span>Biomasa: ${Math.round(p.total_weight_kg || 0).toLocaleString('es-AR')} kg</span>
               </div>
 
-              <div class="mb-2 p-2 rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-between text-xs">
+              <div class="mb-2 p-2 rounded-md border border-slate-100 bg-slate-50 flex items-center justify-between text-xs">
                 <span class="font-bold text-slate-600">Carga Pastoreo:</span>
                 <span class="text-xs font-black px-2 py-0.5 rounded-lg ${stockingBadgeClass}">
                   ${p.stocking_badge || (p.stocking_ev_ha ? p.stocking_ev_ha + ' EV/ha' : '0.00 EV/ha')}
@@ -206,7 +208,7 @@ export async function loadSummary() {
     const catList = document.getElementById('categoriesList');
     if (catList && data.categories) {
       catList.innerHTML = data.categories.map(c => `
-        <div class="bg-slate-50 p-3 rounded-xl border-2 border-slate-100 text-center">
+        <div class="bg-slate-50 p-3 rounded-md border-2 border-slate-100 text-center">
           <span class="text-xs font-bold text-slate-600 block truncate">${c.name}</span>
           <span class="text-2xl font-black text-slate-900">${c.heads}</span>
         </div>

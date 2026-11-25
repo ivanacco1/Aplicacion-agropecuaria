@@ -44,21 +44,41 @@ public class SummaryService {
         """).query().listOfRows();
 
         // 4. Potreros individuales con métricas de pastoreo rotativo, Carga EV/ha y datos de Croquis
-        List<Map<String, Object>> rawPaddocks = jdbcClient.sql("""
-            SELECT 
-                p.id, p.name, p.hectares, p.status, p.created_at,
-                COALESCE(SUM(lb.head_count), 0) as total_heads,
-                COALESCE(SUM(lb.head_count * CASE 
-                    WHEN lb.average_weight_kg > 0 THEN lb.average_weight_kg 
-                    WHEN lc.average_weight_kg > 0 THEN lc.average_weight_kg 
-                    ELSE 380.0 
-                END), 0.0) as total_weight_kg
-            FROM paddocks p
-            LEFT JOIN livestock_batches lb ON p.id = lb.paddock_id
-            LEFT JOIN livestock_categories lc ON lb.category_id = lc.id
-            GROUP BY p.id
-            ORDER BY p.name ASC
-        """).query().listOfRows();
+        List<Map<String, Object>> rawPaddocks;
+        try {
+            rawPaddocks = jdbcClient.sql("""
+                SELECT 
+                    p.id, p.name, p.hectares, p.status, p.created_at,
+                    p.forage_type, p.estimated_biomass_kg_dm_ha, p.geometry_geojson,
+                    COALESCE(SUM(lb.head_count), 0) as total_heads,
+                    COALESCE(SUM(lb.head_count * CASE 
+                        WHEN lb.average_weight_kg > 0 THEN lb.average_weight_kg 
+                        WHEN lc.average_weight_kg > 0 THEN lc.average_weight_kg 
+                        ELSE 380.0 
+                    END), 0.0) as total_weight_kg
+                FROM paddocks p
+                LEFT JOIN livestock_batches lb ON p.id = lb.paddock_id
+                LEFT JOIN livestock_categories lc ON lb.category_id = lc.id
+                GROUP BY p.id
+                ORDER BY p.name ASC
+            """).query().listOfRows();
+        } catch (Exception ex) {
+            rawPaddocks = jdbcClient.sql("""
+                SELECT 
+                    p.id, p.name, p.hectares, p.status, p.created_at,
+                    COALESCE(SUM(lb.head_count), 0) as total_heads,
+                    COALESCE(SUM(lb.head_count * CASE 
+                        WHEN lb.average_weight_kg > 0 THEN lb.average_weight_kg 
+                        WHEN lc.average_weight_kg > 0 THEN lc.average_weight_kg 
+                        ELSE 380.0 
+                    END), 0.0) as total_weight_kg
+                FROM paddocks p
+                LEFT JOIN livestock_batches lb ON p.id = lb.paddock_id
+                LEFT JOIN livestock_categories lc ON lb.category_id = lc.id
+                GROUP BY p.id
+                ORDER BY p.name ASC
+            """).query().listOfRows();
+        }
 
         List<Map<String, Object>> paddocks = new ArrayList<>();
         int occupiedCount = 0;
@@ -77,6 +97,51 @@ public class SummaryService {
             "Corral de Encierre & Feedlot", Map.of("grid_col", "1 / span 4", "grid_row", "4", "forage_type", "Comederos de Hormigón y Sombra", "water_source", "Red de Agua Presurizada")
         );
 
+        List<Map<String, Object>> batchEvRows;
+        try {
+            batchEvRows = jdbcClient.sql("""
+                SELECT lb.paddock_id, lb.head_count,
+                       COALESCE(lb.physiological_state, 'general') as physiological_state,
+                       CASE WHEN lb.average_weight_kg > 0 THEN lb.average_weight_kg
+                            WHEN lc.average_weight_kg > 0 THEN lc.average_weight_kg
+                            ELSE 380.0 END as eff_weight,
+                       lc.name as category_name
+                FROM livestock_batches lb
+                LEFT JOIN livestock_categories lc ON lb.category_id = lc.id
+                WHERE lb.head_count > 0
+            """).query().listOfRows();
+        } catch (Exception ex) {
+            batchEvRows = jdbcClient.sql("""
+                SELECT lb.paddock_id, lb.head_count,
+                       'general' as physiological_state,
+                       CASE WHEN lb.average_weight_kg > 0 THEN lb.average_weight_kg
+                            WHEN lc.average_weight_kg > 0 THEN lc.average_weight_kg
+                            ELSE 380.0 END as eff_weight,
+                       lc.name as category_name
+                FROM livestock_batches lb
+                LEFT JOIN livestock_categories lc ON lb.category_id = lc.id
+                WHERE lb.head_count > 0
+            """).query().listOfRows();
+        }
+
+        Map<String, Double> evByPaddock = new HashMap<>();
+        double ranchTotalEvSum = 0.0;
+        for (Map<String, Object> b : batchEvRows) {
+            String pid = (String) b.get("paddock_id");
+            long bHeads = ((Number) b.get("head_count")).longValue();
+            double bWeight = ((Number) b.get("eff_weight")).doubleValue();
+            double evHead = IntelligenceService.calculatePhysiologicalEvPerHead(
+                    (String) b.get("category_name"),
+                    (String) b.get("physiological_state"),
+                    bWeight
+            );
+            double batchEv = bHeads * evHead;
+            ranchTotalEvSum += batchEv;
+            if (pid != null) {
+                evByPaddock.merge(pid, batchEv, Double::sum);
+            }
+        }
+
         for (Map<String, Object> r : rawPaddocks) {
             Map<String, Object> p = new HashMap<>(r);
             String paddockId = (String) r.get("id");
@@ -86,7 +151,7 @@ public class SummaryService {
             double totalWeight = ((Number) r.get("total_weight_kg")).doubleValue();
             ranchTotalWeight += totalWeight;
 
-            double totalEv = Math.round((totalWeight / 400.0) * 100.0) / 100.0;
+            double totalEv = Math.round(evByPaddock.getOrDefault(paddockId, totalWeight / 400.0) * 100.0) / 100.0;
             double stockingEvHa = ha > 0 ? Math.round((totalEv / ha) * 100.0) / 100.0 : 0.0;
             double stockingHeadsHa = ha > 0 ? Math.round((heads / ha) * 100.0) / 100.0 : 0.0;
 
@@ -283,7 +348,7 @@ public class SummaryService {
         Double herdAvgGdp = countWithGdp > 0 ? Math.round((totalGdp / countWithGdp) * 100.0) / 100.0 : null;
         String herdGdpText = herdAvgGdp != null ? (herdAvgGdp > 0 ? "+" : "") + String.format(Locale.US, "%.2f", herdAvgGdp) + " kg/día" : "Sin datos";
 
-        double ranchTotalEv = Math.round((ranchTotalWeight / 400.0) * 100.0) / 100.0;
+        double ranchTotalEv = Math.round((ranchTotalEvSum > 0 ? ranchTotalEvSum : (ranchTotalWeight / 400.0)) * 100.0) / 100.0;
         double ranchAvgEvHa = totalHectares > 0 ? Math.round((ranchTotalEv / totalHectares) * 100.0) / 100.0 : 0.0;
         String ranchStockingBadge = (ranchAvgEvHa > 1.25 ? "🔴 " : (ranchAvgEvHa >= 0.40 ? "🟢 " : "🟡 ")) + String.format(Locale.US, "%.2f", ranchAvgEvHa) + " EV/ha";
 

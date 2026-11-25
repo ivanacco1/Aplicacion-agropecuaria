@@ -1,18 +1,80 @@
 // AgroStock Ganadero - Módulo de Caravanas, Trazabilidad, Gestación y Proyección de Faena
 import { state } from '../state.js';
 import { animalsApi } from '../api.js';
-import { showToast, closeModal } from '../utils/helpers.js';
+import { showToast, closeModal, escapeHtml } from '../utils/helpers.js';
 import { sounds } from '../utils/sound.js';
 import { getActiveRole } from './rbac.js';
+import { executeWithOfflineFallback } from '../utils/offlineQueue.js';
 
-export async function loadAnimals() {
+let animalFilterDebounceTimer = null;
+
+export async function loadAnimals(page = state.animalPage || 0) {
   try {
-    state.animals = await animalsApi.getAll();
+    const q = (document.getElementById('animalSearchInput')?.value || '').trim();
+    const categoryId = document.getElementById('animalCategoryFilter')?.value || '';
+    const size = state.animalPageSize || 24;
+    const res = await animalsApi.getAll({
+      page,
+      size,
+      q: q || undefined,
+      category_id: categoryId || undefined
+    });
+
+    if (res && Array.isArray(res.items)) {
+      state.animals = res.items;
+      state.animalPage = res.page ?? page;
+      state.animalTotal = res.total ?? res.items.length;
+      state.animalTotalPages = res.totalPages ?? 1;
+    } else {
+      state.animals = Array.isArray(res) ? res : [];
+      state.animalPage = 0;
+      state.animalTotal = state.animals.length;
+      state.animalTotalPages = 1;
+    }
+
     populateAnimalCategoryFilter();
     renderAnimals();
   } catch (e) {
     console.error('Error al cargar animales:', e);
   }
+}
+
+export function goToAnimalPage(page) {
+  const maxPage = Math.max(0, (state.animalTotalPages || 1) - 1);
+  const target = Math.max(0, Math.min(maxPage, page));
+  if (target !== state.animalPage) {
+    loadAnimals(target);
+  }
+}
+
+function renderAnimalsPagination() {
+  const bar = document.getElementById('animalsPaginationBar');
+  if (!bar) return;
+  const total = state.animalTotal || 0;
+  const totalPages = state.animalTotalPages || 1;
+  const page = state.animalPage || 0;
+
+  if (totalPages <= 1) {
+    bar.classList.add('hidden');
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  bar.innerHTML = `
+    <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">
+      Página <span class="font-black text-slate-800 dark:text-slate-100">${page + 1}</span> de <span class="font-black">${totalPages}</span> (${total} registros)
+    </div>
+    <div class="flex items-center gap-2">
+      <button onclick="window.goToAnimalPage(${page - 1})" ${page <= 0 ? 'disabled' : ''}
+        class="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition">
+        ← Anterior
+      </button>
+      <button onclick="window.goToAnimalPage(${page + 1})" ${page >= totalPages - 1 ? 'disabled' : ''}
+        class="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition">
+        Siguiente →
+      </button>
+    </div>
+  `;
 }
 
 export function populateAnimalCategoryFilter() {
@@ -40,7 +102,11 @@ export function setAnimalFilterChip(chip) {
 }
 
 export function filterAnimals() {
-  renderAnimals();
+  clearTimeout(animalFilterDebounceTimer);
+  animalFilterDebounceTimer = setTimeout(() => {
+    state.animalPage = 0;
+    loadAnimals(0);
+  }, 200);
 }
 
 export function renderAnimals() {
@@ -75,8 +141,10 @@ export function renderAnimals() {
   });
 
   if (countLabel) {
-    countLabel.textContent = `Mostrando ${filtered.length} de ${state.animals.length} animales`;
+    const total = state.animalTotal || state.animals.length;
+    countLabel.textContent = `Mostrando ${filtered.length} en esta página (${total} totales)`;
   }
+  renderAnimalsPagination();
 
   if (state.animalSortColumn) {
     const col = state.animalSortColumn;
@@ -96,7 +164,7 @@ export function renderAnimals() {
 
   if (filtered.length === 0) {
     grid.innerHTML = `
-      <div class="col-span-full bg-white p-8 rounded-2xl border-2 border-dashed border-slate-300 text-center space-y-3">
+      <div class="col-span-full bg-white p-8 rounded-lg border-2 border-dashed border-slate-300 text-center space-y-3">
         <span class="text-4xl">🏷️</span>
         <h4 class="font-black text-slate-700 text-lg">No se encontraron caravanas con ese filtro</h4>
         <p class="text-xs text-slate-500 font-medium">Prueba con otro filtro o registra una nueva caravana.</p>
@@ -123,7 +191,7 @@ export function renderAnimals() {
     if (a.reproductive_status === 'prenada') {
       const isMaternity = a.is_maternity_alert || (a.days_to_calving !== null && a.days_to_calving <= 25 && a.days_to_calving >= 0);
       reproBadge = `
-        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border ${isMaternity ? 'border-rose-400/80' : 'border-slate-200 dark:border-slate-700'} p-2 rounded-xl text-xs font-semibold space-y-1 my-1.5">
+        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border ${isMaternity ? 'border-rose-400/80' : 'border-slate-200 dark:border-slate-700'} p-2 rounded-md text-xs font-semibold space-y-1 my-1.5">
           <div class="flex items-center justify-between">
             <span class="flex items-center space-x-1.5 font-bold">
               <span>🤰</span>
@@ -142,14 +210,14 @@ export function renderAnimals() {
       `;
     } else if (a.reproductive_status === 'en_celo') {
       reproBadge = `
-        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 p-1.5 rounded-xl text-xs font-semibold flex items-center space-x-1.5 my-1.5">
+        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 p-1.5 rounded-md text-xs font-semibold flex items-center space-x-1.5 my-1.5">
           <span>❤️</span>
           <span>En Celo (Apta servicio o IA)</span>
         </div>
       `;
     } else if (a.reproductive_status === 'lactando') {
       reproBadge = `
-        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 p-1.5 rounded-xl text-xs font-semibold flex items-center space-x-1.5 my-1.5">
+        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 p-1.5 rounded-md text-xs font-semibold flex items-center space-x-1.5 my-1.5">
           <span>🍼</span>
           <span>Lactando / Ternero al pie</span>
         </div>
@@ -159,14 +227,14 @@ export function renderAnimals() {
     let slaughterBadge = '';
     if (a.is_slaughter_ready) {
       slaughterBadge = `
-        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 p-2 rounded-xl text-xs font-semibold flex items-center space-x-1.5 my-1.5">
+        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 p-2 rounded-md text-xs font-semibold flex items-center space-x-1.5 my-1.5">
           <span>🎯</span>
           <span class="truncate">¡Listo para Faena! (${a.weight_kg} kg de ${a.target_weight_kg || 420}k)</span>
         </div>
       `;
     } else if (a.slaughter_progress_pct && a.slaughter_progress_pct >= 50) {
       slaughterBadge = `
-        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 p-2 rounded-xl text-xs font-medium space-y-1 my-1.5">
+        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 p-2 rounded-md text-xs font-medium space-y-1 my-1.5">
           <div class="flex justify-between items-center text-[11px]">
             <span class="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
               <span>🎯</span>
@@ -182,7 +250,7 @@ export function renderAnimals() {
       `;
     } else if (a.slaughter_target_date) {
       slaughterBadge = `
-        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 p-1.5 rounded-xl text-xs font-medium flex items-center space-x-1.5 my-1.5">
+        <div class="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 p-1.5 rounded-md text-xs font-medium flex items-center space-x-1.5 my-1.5">
           <span>🔪</span>
           <span class="truncate">${a.slaughter_status_text || 'Faena programada: ' + a.slaughter_target_date}</span>
         </div>
@@ -190,7 +258,7 @@ export function renderAnimals() {
     }
 
     return `
-      <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl shadow-sm border ${isSelected ? 'border-slate-900 dark:border-slate-100 ring-2 ring-slate-900/20 dark:ring-white/20' : (isWithdrawal ? 'border-rose-400/50' : 'border-slate-200/80 dark:border-slate-800/80')} ear-tag-card flex flex-col justify-between">
+      <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-lg shadow-sm border ${isSelected ? 'border-slate-900 dark:border-slate-100 ring-2 ring-slate-900/20 dark:ring-white/20' : (isWithdrawal ? 'border-rose-400/50' : 'border-slate-200/80 dark:border-slate-800/80')} ear-tag-card flex flex-col justify-between">
         <div>
           <div class="flex justify-between items-center mb-2">
             <div class="flex items-center space-x-2">
@@ -199,7 +267,7 @@ export function renderAnimals() {
               ` : ''}
               <div class="ear-tag-badge text-base">
                 <span>🏷️</span>
-                <span>${a.tag_number}</span>
+                <span>${escapeHtml(a.tag_number)}</span>
               </div>
             </div>
             <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">
@@ -207,31 +275,31 @@ export function renderAnimals() {
             </span>
           </div>
 
-          <h4 class="font-extrabold text-slate-900 dark:text-white text-base leading-tight mt-1">${a.name || 'Sin apodo'}</h4>
-          <p class="text-xs font-semibold text-slate-400 dark:text-slate-500 mb-1.5">${a.breed} • ${a.category_name || 'Hacienda'}</p>
+          <h4 class="font-extrabold text-slate-900 dark:text-white text-base leading-tight mt-1">${escapeHtml(a.name || 'Sin apodo')}</h4>
+          <p class="text-xs font-semibold text-slate-400 dark:text-slate-500 mb-1.5">${escapeHtml(a.breed)} • ${escapeHtml(a.category_name || 'Hacienda')}</p>
 
           ${reproBadge}
           ${slaughterBadge}
 
-          <div class="bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60 my-1.5 space-y-1 text-xs">
+          <div class="bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-md border border-slate-200/60 dark:border-slate-700/60 my-1.5 space-y-1 text-xs">
             <div class="flex justify-between font-medium text-slate-500 dark:text-slate-400">
               <span>📍 Potrero:</span>
-              <span class="font-bold text-slate-900 dark:text-slate-100 truncate ml-1">${a.paddock_name || 'Sin asignar'}</span>
+              <span class="font-bold text-slate-900 dark:text-slate-100 truncate ml-1">${escapeHtml(a.paddock_name || 'Sin asignar')}</span>
             </div>
             <div class="flex justify-between font-medium text-slate-500 dark:text-slate-400">
               <span>🐄 Rodeo:</span>
-              <span class="font-bold text-slate-900 dark:text-slate-100 truncate ml-1">${a.batch_name || 'Sin lote'}</span>
+              <span class="font-bold text-slate-900 dark:text-slate-100 truncate ml-1">${escapeHtml(a.batch_name || 'Sin lote')}</span>
             </div>
           </div>
 
           <div class="my-1.5">
             ${isWithdrawal ? `
-              <div class="bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-300 p-2 rounded-xl text-xs font-semibold flex items-center space-x-1.5">
+              <div class="bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-300 p-2 rounded-md text-xs font-semibold flex items-center space-x-1.5">
                 <span class="text-rose-600">⚠️</span>
                 <span>Carencia activa (${a.withdrawal_days_left}d)</span>
               </div>
             ` : `
-              <div class="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-400 p-1.5 rounded-xl text-xs font-medium flex items-center space-x-1.5">
+              <div class="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-400 p-1.5 rounded-md text-xs font-medium flex items-center space-x-1.5">
                 <span>🟢</span>
                 <span>Apto Faena / Sano</span>
               </div>
@@ -283,19 +351,19 @@ export function renderAnimals() {
       let reproText = '<span class="text-slate-500">Normal</span>';
       if (a.reproductive_status === 'prenada') {
         const isMat = a.is_maternity_alert || (a.days_to_calving !== null && a.days_to_calving <= 25 && a.days_to_calving >= 0);
-        reproText = `<span class="${isMat ? 'bg-rose-100 text-rose-900 border border-rose-300 font-black' : 'bg-purple-100 text-purple-900 border border-purple-300 font-bold'} px-2 py-0.5 rounded-full text-[11px] block text-center">${isMat ? '🚨 Parto ' + a.days_to_calving + 'd' : '🤰 ' + (a.gestation_progress_pct || 0) + '% (' + (a.gestation_days || 0) + 'd)'}</span>`;
+        reproText = `<span class="${isMat ? 'bg-rose-100 text-rose-900 border border-rose-300 font-black' : 'bg-purple-100 text-purple-900 border border-purple-300 font-bold'} px-2 py-0.5 rounded text-[11px] block text-center">${isMat ? '🚨 Parto ' + a.days_to_calving + 'd' : '🤰 ' + (a.gestation_progress_pct || 0) + '% (' + (a.gestation_days || 0) + 'd)'}</span>`;
       } else if (a.reproductive_status === 'en_celo') {
-        reproText = `<span class="bg-pink-100 text-pink-900 border border-pink-300 px-2 py-0.5 rounded-full text-[11px] font-black">❤️ En Celo</span>`;
+        reproText = `<span class="bg-pink-100 text-pink-900 border border-pink-300 px-2 py-0.5 rounded text-[11px] font-black">❤️ En Celo</span>`;
       } else if (a.reproductive_status === 'lactando') {
-        reproText = `<span class="bg-sky-100 text-sky-900 border border-sky-300 px-2 py-0.5 rounded-full text-[11px] font-black">🍼 Lactando</span>`;
+        reproText = `<span class="bg-sky-100 text-sky-900 border border-sky-300 px-2 py-0.5 rounded text-[11px] font-black">🍼 Lactando</span>`;
       }
       
       if (a.is_slaughter_ready) {
-        reproText += ` <span class="bg-emerald-100 text-emerald-950 border border-emerald-400 px-2 py-0.5 rounded-full text-[10px] font-black block mt-0.5">🎉 Listo Faena</span>`;
+        reproText += ` <span class="bg-emerald-100 text-emerald-950 border border-emerald-400 px-2 py-0.5 rounded text-[10px] font-black block mt-0.5">🎉 Listo Faena</span>`;
       } else if (a.slaughter_progress_pct && a.slaughter_progress_pct >= 50) {
-        reproText += ` <span class="bg-amber-100 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full text-[10px] font-bold block mt-0.5">🎯 Faena ${a.slaughter_progress_pct}%</span>`;
+        reproText += ` <span class="bg-amber-100 text-amber-950 border border-amber-300 px-2 py-0.5 rounded text-[10px] font-bold block mt-0.5">🎯 Faena ${a.slaughter_progress_pct}%</span>`;
       } else if (a.slaughter_target_date) {
-        reproText += ` <span class="bg-amber-100 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full text-[10px] font-bold block mt-0.5">🔪 Faena</span>`;
+        reproText += ` <span class="bg-amber-100 text-amber-950 border border-amber-300 px-2 py-0.5 rounded text-[10px] font-bold block mt-0.5">🔪 Faena</span>`;
       }
 
       return `
@@ -308,17 +376,17 @@ export function renderAnimals() {
             `}
           </td>
           <td class="py-3 px-3">
-            <div class="ear-tag-badge text-xs"><span>🏷️</span><span>${a.tag_number}</span></div>
+            <div class="ear-tag-badge text-xs"><span>🏷️</span><span>${escapeHtml(a.tag_number)}</span></div>
           </td>
-          <td class="py-3 px-3 font-black text-slate-900">${a.name || '<span class="text-slate-400 font-normal italic">Sin apodo</span>'}</td>
-          <td class="py-3 px-3 text-xs font-bold text-slate-700">${a.category_name || '-'}</td>
-          <td class="py-3 px-3 text-xs text-slate-600">${a.breed} (${a.gender === 'hembra' ? '♀ Hembra' : '♂ Macho'})</td>
+          <td class="py-3 px-3 font-black text-slate-900">${a.name ? escapeHtml(a.name) : '<span class="text-slate-400 font-normal italic">Sin apodo</span>'}</td>
+          <td class="py-3 px-3 text-xs font-bold text-slate-700">${escapeHtml(a.category_name || '-')}</td>
+          <td class="py-3 px-3 text-xs text-slate-600">${escapeHtml(a.breed)} (${a.gender === 'hembra' ? '♀ Hembra' : '♂ Macho'})</td>
           <td class="py-3 px-3 text-right font-black text-slate-900">${a.weight_kg} kg</td>
           <td class="py-3 px-3 text-center">
             <span class="text-xs font-black px-2 py-0.5 rounded-lg ${gdpClass}">${gdpText}</span>
           </td>
           <td class="py-3 px-3 text-center text-xs font-bold">${reproText}</td>
-          <td class="py-3 px-3 text-xs font-bold text-slate-700">${a.paddock_name || 'Sin potrero'}</td>
+          <td class="py-3 px-3 text-xs font-bold text-slate-700">${escapeHtml(a.paddock_name || 'Sin potrero')}</td>
           <td class="py-3 px-3 text-center">
             <div class="flex items-center justify-center space-x-1.5">
               <button onclick="window.openAnimalCard('${a.id}')" class="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg shadow-xs" title="Ver Ficha">🔍 Ficha</button>
@@ -607,6 +675,28 @@ export async function openAnimalCard(idOrTag) {
       slaughterInput.disabled = isViewer;
     }
 
+    const stageSel = document.getElementById('cardEditPregnancyStage');
+    if (stageSel) {
+      stageSel.value = data.pregnancy_stage || '';
+      stageSel.disabled = isViewer;
+    }
+
+    const motherSel = document.getElementById('cardEditMotherId');
+    if (motherSel) {
+      const cows = (state.animals || []).filter(x => x.id !== data.id && x.gender === 'hembra');
+      motherSel.innerHTML = '<option value="">Sin asignar</option>' +
+        cows.map(c => `<option value="${c.id}" ${c.id === data.mother_id ? 'selected' : ''}>${c.tag_number}${c.name ? ' (' + c.name + ')' : ''}</option>`).join('');
+      motherSel.disabled = isViewer;
+    }
+
+    const fatherSel = document.getElementById('cardEditFatherId');
+    if (fatherSel) {
+      const bulls = (state.animals || []).filter(x => x.id !== data.id && x.gender === 'macho');
+      fatherSel.innerHTML = '<option value="">Sin asignar</option>' +
+        bulls.map(b => `<option value="${b.id}" ${b.id === data.father_id ? 'selected' : ''}>${b.tag_number}${b.name ? ' (' + b.name + ')' : ''}</option>`).join('');
+      fatherSel.disabled = isViewer;
+    }
+
     const saveCardBtn = document.getElementById('btnSaveAnimalCardRepro');
     if (saveCardBtn) saveCardBtn.classList.toggle('hidden', isViewer);
     const weighFromCardBtn = document.getElementById('btnAnimalWeighFromCard');
@@ -633,7 +723,7 @@ export async function openAnimalCard(idOrTag) {
               <td class="py-2.5 px-3 font-black text-slate-900 text-base">${ev.weight_kg} kg</td>
               <td class="py-2.5 px-3 ${gainClass}">${gainText} ${ev.interval_days ? `<span class="text-[11px] text-slate-400 font-normal">(${ev.interval_days}d)</span>` : ''}</td>
               <td class="py-2.5 px-3">
-                ${ev.interval_gdp_text ? `<span class="text-xs font-black px-2 py-0.5 rounded-full ${gdpClass} inline-block">${gdpText}</span>` : '<span class="text-slate-400 text-xs italic">1er pesaje</span>'}
+                ${ev.interval_gdp_text ? `<span class="text-xs font-black px-2 py-0.5 rounded ${gdpClass} inline-block">${gdpText}</span>` : '<span class="text-slate-400 text-xs italic">1er pesaje</span>'}
               </td>
               <td class="py-2.5 px-3 text-slate-600 font-medium">${ev.description || ''} <span class="text-slate-400 text-xs">(${ev.operator_name || 'Operario'})</span></td>
             </tr>
@@ -671,7 +761,7 @@ export async function openAnimalCard(idOrTag) {
           <tr class="hover:bg-slate-50">
             <td class="py-2.5 px-3 font-bold text-slate-700">${t.date}</td>
             <td class="py-2.5 px-3">
-              <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${t.origin === 'Individual' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700'}">${t.origin}</span>
+              <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded ${t.origin === 'Individual' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700'}">${t.origin}</span>
             </td>
             <td class="py-2.5 px-3 font-bold text-slate-900">${t.supply}</td>
             <td class="py-2.5 px-3 font-medium text-slate-600">${t.dose}</td>
@@ -748,16 +838,16 @@ export function updateCardReproUI(data) {
 
   if (badge) {
     if (status === 'prenada') {
-      badge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-purple-600 text-white shadow-xs";
+      badge.className = "text-xs font-black px-2.5 py-1 rounded bg-purple-600 text-white shadow-xs";
       badge.textContent = `🤰 Preñada (${data.calving_status_text || 'En gestación'})`;
     } else if (status === 'en_celo') {
-      badge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-pink-500 text-white shadow-xs";
+      badge.className = "text-xs font-black px-2.5 py-1 rounded bg-pink-500 text-white shadow-xs";
       badge.textContent = `❤️ En Celo`;
     } else if (status === 'lactando') {
-      badge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-sky-600 text-white shadow-xs";
+      badge.className = "text-xs font-black px-2.5 py-1 rounded bg-sky-600 text-white shadow-xs";
       badge.textContent = `🍼 Lactando`;
     } else {
-      badge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-slate-200 text-slate-800";
+      badge.className = "text-xs font-black px-2.5 py-1 rounded bg-slate-200 text-slate-800";
       badge.textContent = `Normal / Vacía`;
     }
   }
@@ -960,13 +1050,13 @@ export function updateCardSlaughterUI(data) {
   if (currentWeight >= targetWeight && currentWeight > 0) {
     if (readyBox) readyBox.classList.remove('hidden');
     if (readyBadge) {
-      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-emerald-600 text-white shadow-xs";
+      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded bg-emerald-600 text-white shadow-xs";
       readyBadge.textContent = `🎉 ¡Listo para Faena! (${currentWeight} kg)`;
     }
   } else {
     if (readyBox) readyBox.classList.add('hidden');
     if (readyBadge) {
-      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-amber-200 text-amber-950 shadow-xs";
+      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded bg-amber-200 text-amber-950 shadow-xs";
       readyBadge.textContent = `En Engorde (${progressPct}%)`;
     }
   }
@@ -1022,13 +1112,13 @@ export function updateCardSlaughterProjection() {
   if (currentWeight >= targetWeight && currentWeight > 0) {
     if (readyBox) readyBox.classList.remove('hidden');
     if (readyBadge) {
-      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-emerald-600 text-white shadow-xs";
+      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded bg-emerald-600 text-white shadow-xs";
       readyBadge.textContent = `🎉 ¡Listo para Faena! (${currentWeight} kg)`;
     }
   } else {
     if (readyBox) readyBox.classList.add('hidden');
     if (readyBadge) {
-      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded-full bg-amber-200 text-amber-950 shadow-xs";
+      readyBadge.className = "text-xs font-black px-2.5 py-1 rounded bg-amber-200 text-amber-950 shadow-xs";
       readyBadge.textContent = `En Engorde (${progressPct}%)`;
     }
   }
@@ -1110,6 +1200,9 @@ export async function saveCardAnimalReproStatus() {
   const calvingDate = document.getElementById('cardEditCalvingDate')?.value || null;
   const targetWeight = parseFloat(document.getElementById('cardEditTargetWeight')?.value) || 420;
   const slaughterDate = document.getElementById('cardEditSlaughterDate')?.value || null;
+  const pregnancyStage = document.getElementById('cardEditPregnancyStage')?.value || null;
+  const motherId = document.getElementById('cardEditMotherId')?.value || null;
+  const fatherId = document.getElementById('cardEditFatherId')?.value || null;
 
   try {
     await animalsApi.updateStatus(state.currentCardAnimalId, {
@@ -1117,7 +1210,10 @@ export async function saveCardAnimalReproStatus() {
       insemination_date: insDate,
       expected_calving_date: calvingDate,
       slaughter_target_date: slaughterDate,
-      target_weight_kg: targetWeight
+      target_weight_kg: targetWeight,
+      pregnancy_stage: pregnancyStage,
+      mother_id: motherId,
+      father_id: fatherId
     });
 
     sounds.playPositiveChime();
@@ -1300,13 +1396,13 @@ export function onWeighInputChange() {
   }
   if (levelBadge) {
     if (diff > 15) {
-      levelBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-900 uppercase';
+      levelBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded bg-emerald-200 text-emerald-900 uppercase';
       levelBadge.textContent = '¡Excelente Ganancia!';
     } else if (diff >= 0) {
-      levelBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-200 text-teal-900 uppercase';
+      levelBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded bg-teal-200 text-teal-900 uppercase';
       levelBadge.textContent = 'Aumento Normal';
     } else {
-      levelBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-200 text-rose-900 uppercase';
+      levelBadge.className = 'text-[10px] font-black px-2 py-0.5 rounded bg-rose-200 text-rose-900 uppercase';
       levelBadge.textContent = '⚠️ Pérdida de Peso';
     }
   }
@@ -1324,14 +1420,25 @@ export async function submitAnimalWeighing(refreshCallback) {
   const notes = document.getElementById('weighNotes')?.value.trim();
 
   try {
-    const respData = await animalsApi.recordWeighing(state.activeAnimalIdForWeigh, {
-      weight_kg: weight,
-      operator_name: op || 'Operario de Manga',
-      notes: notes || 'Pesaje registrado en control'
+    const respData = await executeWithOfflineFallback({
+      endpoint: `/api/animals/${encodeURIComponent(state.activeAnimalIdForWeigh)}/weigh`,
+      method: 'POST',
+      body: {
+        weight_kg: weight,
+        operator_name: op || 'Operario de Manga',
+        notes: notes || 'Pesaje registrado en control'
+      },
+      label: `Pesaje caravana: ${weight} kg`
     });
 
     closeModal('animalWeighModal');
     sounds.playPositiveChime();
+
+    if (respData && respData.offlineQueued) {
+      sounds.speak(`Pesaje de ${weight} kilos guardado offline`);
+      showToast(`Sin señal: pesaje de ${weight} kg guardado en cola offline`, 'warning');
+      return;
+    }
 
     if (respData && respData.new_gdp_text) {
       sounds.speak(`Pesaje registrado: ${weight} kilos. Ganancia diaria de ${respData.new_gdp_kg_day} kilos por día.`);

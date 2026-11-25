@@ -2,10 +2,13 @@ package com.agrostock.controller;
 
 import com.agrostock.dto.BatchCreate;
 import com.agrostock.dto.BatchMovementRequest;
+import com.agrostock.dto.BatchReclassifyRequest;
 import com.agrostock.dto.BatchUpdate;
 import com.agrostock.dto.CollectiveWeighingRequest;
 import com.agrostock.dto.PaddockCreate;
+import com.agrostock.dto.PaddockGeometryUpdate;
 import com.agrostock.dto.QuickCounterUpdate;
+import com.agrostock.dto.WeaningRequest;
 import com.agrostock.service.LivestockService;
 import org.springframework.web.bind.annotation.*;
 
@@ -60,6 +63,16 @@ public class LivestockController {
         return livestockService.recordCollectiveWeighing(id, req);
     }
 
+    @PostMapping("/batches/{id}/wean")
+    public Map<String, Object> weanBatch(@PathVariable String id, @RequestBody WeaningRequest req) {
+        return livestockService.weanBatch(id, req);
+    }
+
+    @PostMapping("/batches/{id}/reclassify")
+    public Map<String, Object> reclassifyBatch(@PathVariable String id, @RequestBody BatchReclassifyRequest req) {
+        return livestockService.reclassifyBatch(id, req);
+    }
+
     // Potreros y Ubicaciones
     @GetMapping("/paddocks")
     public List<Map<String, Object>> getPaddocks() {
@@ -69,6 +82,16 @@ public class LivestockController {
     @PostMapping("/paddocks")
     public Map<String, Object> createPaddock(@RequestBody PaddockCreate p) {
         return livestockService.createPaddock(p);
+    }
+
+    @PutMapping("/paddocks/{id}")
+    public Map<String, Object> updatePaddock(@PathVariable String id, @RequestBody PaddockCreate p) {
+        return livestockService.updatePaddock(id, p);
+    }
+
+    @PutMapping("/paddocks/{id}/geometry")
+    public Map<String, Object> updatePaddockGeometry(@PathVariable String id, @RequestBody PaddockGeometryUpdate dto) {
+        return livestockService.updatePaddockGeometry(id, dto);
     }
 
     // Catálogos Auxiliares

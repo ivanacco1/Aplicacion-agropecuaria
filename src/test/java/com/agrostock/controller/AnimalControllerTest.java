@@ -160,4 +160,29 @@ class AnimalControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.deleted_count").value(2));
     }
+
+    @Test
+    @DisplayName("GET /api/animals con page y size debe retornar respuesta paginada")
+    void testGetAnimalsPaged() throws Exception {
+        Map<String, Object> mockAnimal = Map.of(
+                "id", "anim-1",
+                "tag_number", "AR-2024"
+        );
+        when(animalService.getAnimalsPaged(any(), any(), any(), eq(1), eq(25)))
+                .thenReturn(Map.of(
+                        "items", List.of(mockAnimal),
+                        "total", 30L,
+                        "page", 1,
+                        "size", 25,
+                        "totalPages", 2
+                ));
+
+        mockMvc.perform(get("/api/animals?page=1&size=25"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].tag_number").value("AR-2024"))
+                .andExpect(jsonPath("$.total").value(30))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(25))
+                .andExpect(jsonPath("$.totalPages").value(2));
+    }
 }

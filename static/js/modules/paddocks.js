@@ -4,6 +4,7 @@ import { paddocksApi, batchesApi, categoriesApi } from '../api.js';
 import { showToast, closeModal, escapeHtml, withButtonLoading, hapticFeedback } from '../utils/helpers.js';
 import { sounds } from '../utils/sound.js';
 import { getActiveRole } from './rbac.js';
+import { renderPaddockGisMap } from './fieldOps.js';
 
 let draggedPaddockInfo = null;
 let pendingTransfer = null;
@@ -49,13 +50,13 @@ export async function loadBatches() {
       } else {
         tbody.innerHTML = state.batches.map(b => `
           <tr class="hover:bg-slate-50 transition">
-            <td class="py-3.5 px-4 font-black text-slate-900">${b.name}</td>
+            <td class="py-3.5 px-4 font-black text-slate-900">${escapeHtml(b.name)}</td>
             <td class="py-3.5 px-4">
-              <span class="bg-slate-100 text-slate-800 text-xs px-2.5 py-1 rounded-full font-bold">
-                ${b.category_name || ''}
+              <span class="bg-slate-100 text-slate-800 text-xs px-2.5 py-1 rounded font-bold">
+                ${escapeHtml(b.category_name || '')}
               </span>
             </td>
-            <td class="py-3.5 px-4 text-slate-700 font-bold">${b.paddock_name || ''}</td>
+            <td class="py-3.5 px-4 text-slate-700 font-bold">${escapeHtml(b.paddock_name || '')}</td>
             <td class="py-3.5 px-4 text-right font-black text-slate-900 text-lg">${b.head_count}</td>
             <td class="py-3.5 px-4 text-center">
               ${canManage ? `
@@ -99,24 +100,30 @@ export async function loadBatches() {
 export function setPaddockViewMode(mode) {
   state.paddockViewMode = mode;
   const mapBtn = document.getElementById('btnPaddockViewMap');
+  const gisBtn = document.getElementById('btnPaddockViewGis');
   const gridBtn = document.getElementById('btnPaddockViewGrid');
   const croquisEl = document.getElementById('paddocksCroquisView');
+  const gisEl = document.getElementById('paddocksGisView');
   const gridEl = document.getElementById('paddocksGrid');
 
-  if (mode === 'map') {
-    if (mapBtn) mapBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-white text-emerald-950 shadow-sm';
-    if (gridBtn) gridBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-slate-600 hover:text-slate-950';
-    if (croquisEl) croquisEl.classList.remove('hidden');
-    if (gridEl) gridEl.classList.add('hidden');
-  } else {
-    if (gridBtn) gridBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-white text-emerald-950 shadow-sm';
-    if (mapBtn) mapBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-slate-600 hover:text-slate-950';
-    if (croquisEl) croquisEl.classList.add('hidden');
-    if (gridEl) gridEl.classList.remove('hidden');
+  const activeCls = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-white dark:bg-slate-700 text-emerald-950 dark:text-emerald-300 shadow-sm';
+  const inactiveCls = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-950';
+
+  if (mapBtn) mapBtn.className = mode === 'map' ? activeCls : inactiveCls;
+  if (gisBtn) gisBtn.className = mode === 'gis' ? activeCls : inactiveCls;
+  if (gridBtn) gridBtn.className = mode === 'grid' ? activeCls : inactiveCls;
+
+  if (croquisEl) croquisEl.classList.toggle('hidden', mode !== 'map');
+  if (gisEl) gisEl.classList.toggle('hidden', mode !== 'gis');
+  if (gridEl) gridEl.classList.toggle('hidden', mode !== 'grid');
+
+  if (mode === 'gis' && state.summary && state.summary.paddocks) {
+    renderPaddockGisMap(state.summary.paddocks);
   }
 }
 
 export function renderPaddockCroquis(paddocks) {
+  renderPaddockGisMap(paddocks);
   const container = document.getElementById('paddocksCroquisView');
   if (!container || !paddocks) return;
 
@@ -159,33 +166,33 @@ export function renderPaddockCroquis(paddocks) {
                 <span class="croquis-tranquera">🚪 TRANQUERA</span>
                 <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">División</span>
               </div>
-              <h4 class="font-black text-slate-900 text-base sm:text-lg leading-tight mt-0.5">${p.name}</h4>
+              <h4 class="font-black text-slate-900 text-base sm:text-lg leading-tight mt-0.5">${escapeHtml(p.name)}</h4>
               <span class="text-xs font-bold text-slate-600">${p.hectares} ha</span>
             </div>
             
-            <span class="text-xs px-2.5 py-1 rounded-full ${statusPillClass} shadow-xs whitespace-nowrap">
-              ${p.rotation_badge || (isOccupied ? 'Ocupado' : 'Libre')}
+            <span class="text-xs px-2.5 py-1 rounded ${statusPillClass} shadow-xs whitespace-nowrap">
+              ${escapeHtml(p.rotation_badge || (isOccupied ? 'Ocupado' : 'Libre'))}
             </span>
           </div>
 
-          <div class="bg-white/75 backdrop-blur-xs p-2 rounded-xl border border-black/5 space-y-1 mb-3 text-xs">
-            <div class="flex items-center space-x-1.5 text-slate-700 font-semibold truncate" title="${p.forage_type || 'Pastura natural'}">
+          <div class="bg-white/75 backdrop-blur-xs p-2 rounded-md border border-black/5 space-y-1 mb-3 text-xs">
+            <div class="flex items-center space-x-1.5 text-slate-700 font-semibold truncate" title="${escapeHtml(p.forage_type || 'Pastura natural')}">
               <span>🌾</span>
-              <span class="truncate">${p.forage_type || 'Pastura Natural'}</span>
+              <span class="truncate">${escapeHtml(p.forage_type || 'Pastura Natural')}</span>
             </div>
-            <div class="flex items-center space-x-1.5 text-sky-800 font-bold truncate" title="${p.water_source || 'Aguada'}">
+            <div class="flex items-center space-x-1.5 text-sky-800 font-bold truncate" title="${escapeHtml(p.water_source || 'Aguada')}">
               <span>💧</span>
-              <span class="truncate">${p.water_source || 'Bebedero'}</span>
+              <span class="truncate">${escapeHtml(p.water_source || 'Bebedero')}</span>
             </div>
           </div>
         </div>
 
         <div class="border-t-2 border-black/5 pt-3">
           ${isOccupied ? `
-            <div class="bg-white/90 p-2.5 rounded-xl border border-emerald-400/30 mb-2.5 shadow-xs">
+            <div class="bg-white/90 p-2.5 rounded-md border border-emerald-400/30 mb-2.5 shadow-xs">
               <div class="flex items-center justify-between text-xs">
-                <span class="font-black text-slate-800 truncate">${p.batch_name || 'Rodeo General'}</span>
-                <span class="text-[11px] font-bold text-slate-500">${p.category_name || ''}</span>
+                <span class="font-black text-slate-800 truncate">${escapeHtml(p.batch_name || 'Rodeo General')}</span>
+                <span class="text-[11px] font-bold text-slate-500">${escapeHtml(p.category_name || '')}</span>
               </div>
               <div class="flex justify-between items-baseline mt-1">
                 <span class="text-2xl font-black text-slate-900">${p.total_heads} <span class="text-xs font-bold text-slate-500">cabezas</span></span>
@@ -199,7 +206,7 @@ export function renderPaddockCroquis(paddocks) {
               </div>
             </div>
           ` : `
-            <div class="bg-white/70 p-2.5 rounded-xl border border-slate-200/50 mb-2.5 text-center">
+            <div class="bg-white/70 p-2.5 rounded-md border border-slate-200/50 mb-2.5 text-center">
               <span class="text-xs font-bold text-slate-500 block">🌿 Potrero sin animales</span>
               <span class="text-xs font-black text-emerald-800 block mt-0.5">${p.rotation_desc || 'En descanso'}</span>
             </div>
@@ -219,7 +226,7 @@ export function renderPaddockCroquis(paddocks) {
     <div class="croquis-blueprint p-4 sm:p-6 shadow-inner">
       <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4 pb-3 border-b-2 border-slate-300">
         <div class="flex items-center space-x-3">
-          <div class="bg-slate-900 text-amber-300 p-2 rounded-xl text-xl font-black shadow">
+          <div class="bg-slate-900 text-amber-300 p-2 rounded-md text-xl font-black shadow">
             🗺️
           </div>
           <div>
@@ -416,10 +423,10 @@ export function renderCalendarTasks(tasks) {
     }[t.urgency] || 'bg-white';
 
     const urgencyPill = {
-      'urgente': '<span class="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/25 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase inline-flex items-center gap-1"><i data-lucide="alert-circle" class="w-3 h-3 text-rose-500"></i> Urgente</span>',
-      'atencion': '<span class="bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">Atención</span>',
-      'programado': '<span class="bg-slate-200/70 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300 border border-slate-300/60 dark:border-slate-600 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">Programado</span>',
-      'al_dia': '<span class="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">Al Día</span>'
+      'urgente': '<span class="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/25 text-[10px] font-bold px-2 py-0.5 rounded uppercase inline-flex items-center gap-1"><i data-lucide="alert-circle" class="w-3 h-3 text-rose-500"></i> Urgente</span>',
+      'atencion': '<span class="bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25 text-[10px] font-bold px-2 py-0.5 rounded uppercase">Atención</span>',
+      'programado': '<span class="bg-slate-200/70 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300 border border-slate-300/60 dark:border-slate-600 text-[10px] font-bold px-2 py-0.5 rounded uppercase">Programado</span>',
+      'al_dia': '<span class="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 text-[10px] font-bold px-2 py-0.5 rounded uppercase">Al Día</span>'
     }[t.urgency] || '';
 
     const icon = {
@@ -434,7 +441,7 @@ export function renderCalendarTasks(tasks) {
     const cleanSubtitle = (t.subtitle || '').replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim();
 
     return `
-      <div class="task-card ${cardClass} p-3.5 rounded-2xl border border-slate-200 flex flex-col justify-between">
+      <div class="task-card ${cardClass} p-3.5 rounded-lg border border-slate-200 flex flex-col justify-between">
         <div>
           <div class="flex justify-between items-start gap-2 mb-1">
             <div class="flex items-center space-x-1.5">
@@ -499,12 +506,14 @@ export function openNewPaddockModal() {
 export async function submitNewPaddock(refreshCallback) {
   const name = document.getElementById('newPaddockName')?.value.trim();
   const ha = parseFloat(document.getElementById('newPaddockHectares')?.value);
+  const forage_type = document.getElementById('newPaddockForageType')?.value || 'campo_natural';
+  const estimated_biomass_kg_dm_ha = parseFloat(document.getElementById('newPaddockBiomass')?.value) || 1800.0;
   if (!name || !ha) {
     showToast('Escribe nombre y hectáreas', 'error');
     return;
   }
   try {
-    await paddocksApi.create({ name, hectares: ha });
+    await paddocksApi.create({ name, hectares: ha, forage_type, estimated_biomass_kg_dm_ha });
     closeModal('newPaddockModal');
     sounds.playPositiveChime();
     showToast('Potrero creado', 'success');
@@ -532,6 +541,7 @@ export async function submitNewBatch(refreshCallback) {
   const catId = document.getElementById('newBatchCategory')?.value;
   const padId = document.getElementById('newBatchPaddock')?.value;
   const heads = parseInt(document.getElementById('newBatchHeadCount')?.value, 10);
+  const physiological_state = document.getElementById('newBatchPhysState')?.value || 'general';
 
   if (!name || !heads) {
     showToast('Completa el nombre y la cantidad', 'error');
@@ -544,7 +554,8 @@ export async function submitNewBatch(refreshCallback) {
       category_id: catId,
       paddock_id: padId,
       head_count: heads,
-      average_weight_kg: 0
+      average_weight_kg: 0,
+      physiological_state
     });
     closeModal('newBatchModal');
     sounds.playPositiveChime();
@@ -574,6 +585,8 @@ export function openEditBatchModal(batchId) {
   if (nameEl) nameEl.value = b.name;
   if (headsEl) headsEl.value = b.head_count;
   if (weightEl) weightEl.value = b.average_weight_kg || 0;
+  const physSel = document.getElementById('editBatchPhysState');
+  if (physSel) physSel.value = b.physiological_state || 'general';
 
   if (catSel && state.categories) {
     catSel.innerHTML = state.categories.map(c => `
@@ -597,6 +610,7 @@ export async function submitEditBatch(refreshCallback) {
   const paddock_id = document.getElementById('editBatchPaddock')?.value;
   const head_count = parseInt(document.getElementById('editBatchHeadCount')?.value, 10);
   const average_weight_kg = parseFloat(document.getElementById('editBatchAvgWeight')?.value) || 0;
+  const physiological_state = document.getElementById('editBatchPhysState')?.value || 'general';
 
   if (!name) {
     showToast('Debes ingresar el nombre del lote', 'error');
@@ -610,7 +624,7 @@ export async function submitEditBatch(refreshCallback) {
   const btn = document.getElementById('btnSubmitEditBatch');
   await withButtonLoading(btn, async () => {
     try {
-      await batchesApi.update(id, { name, category_id, paddock_id, head_count, average_weight_kg });
+      await batchesApi.update(id, { name, category_id, paddock_id, head_count, average_weight_kg, physiological_state });
       closeModal('editBatchModal');
       showToast('Lote actualizado exitosamente', 'success');
       if (typeof refreshCallback === 'function') await refreshCallback();

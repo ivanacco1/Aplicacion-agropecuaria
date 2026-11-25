@@ -1,7 +1,10 @@
 package com.agrostock.controller;
 
 import com.agrostock.dto.BatchExpenseCreate;
+import com.agrostock.dto.FixedOperatingCostCreate;
+import com.agrostock.dto.LivestockPurchaseCreate;
 import com.agrostock.dto.MarketPriceUpdate;
+import com.agrostock.dto.SaleSettlementCreate;
 import com.agrostock.service.EconomicsService;
 import org.springframework.web.bind.annotation.*;
 
@@ -59,5 +62,58 @@ public class EconomicsController {
     @DeleteMapping("/expenses/{id}")
     public Map<String, Object> deleteBatchExpense(@PathVariable String id) {
         return economicsService.deleteBatchExpense(id);
+    }
+
+    @GetMapping("/production-result")
+    public Map<String, Object> getProductionResult(
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) Double initialInventoryKg) {
+        return economicsService.getProductionResult(from, to, initialInventoryKg);
+    }
+
+    @GetMapping("/purchases")
+    public List<Map<String, Object>> getPurchases() {
+        return economicsService.getPurchases();
+    }
+
+    @PostMapping("/purchases")
+    public Map<String, Object> createPurchase(@RequestBody LivestockPurchaseCreate dto) {
+        return economicsService.createPurchase(dto);
+    }
+
+    @DeleteMapping("/purchases/{id}")
+    public Map<String, Object> deletePurchase(@PathVariable String id) {
+        return economicsService.deletePurchase(id);
+    }
+
+    @GetMapping("/settlements")
+    public List<Map<String, Object>> getSaleSettlements() {
+        return economicsService.getSaleSettlements();
+    }
+
+    @PostMapping("/settlements")
+    public Map<String, Object> createSaleSettlement(@RequestBody SaleSettlementCreate dto) {
+        return economicsService.createSaleSettlement(dto);
+    }
+
+    @DeleteMapping("/settlements/{id}")
+    public Map<String, Object> deleteSaleSettlement(@PathVariable String id) {
+        return economicsService.deleteSaleSettlement(id);
+    }
+
+    @GetMapping("/fixed-costs")
+    public List<Map<String, Object>> getFixedCosts() {
+        return economicsService.getFixedCosts();
+    }
+
+    @PostMapping("/fixed-costs")
+    public Map<String, Object> createFixedCost(@RequestBody FixedOperatingCostCreate dto) {
+        return economicsService.createFixedCost(dto);
+    }
+
+    @DeleteMapping("/fixed-costs/{id}")
+    public Map<String, Object> deleteFixedCost(@PathVariable String id) {
+        return economicsService.deleteFixedCost(id);
     }
 }

@@ -1,12 +1,41 @@
 // AgroStock Ganadero - Cliente Centralizado de API REST (Spring Boot Backend)
+import { cacheApiResponse, getCachedApiResponse } from './utils/offlineQueue.js';
+
+let inFlightRefresh = null;
+
+async function tryRefreshAccessToken() {
+  if (!inFlightRefresh) {
+    inFlightRefresh = (async () => {
+      try {
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          headers: { 'Accept': 'application/json' },
+          credentials: 'same-origin'
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data && data.accessToken) {
+          localStorage.setItem('agrostock_token', data.accessToken);
+          return data.accessToken;
+        }
+        return null;
+      } catch (_) {
+        return null;
+      } finally {
+        inFlightRefresh = null;
+      }
+    })();
+  }
+  return inFlightRefresh;
+}
 
 /**
- * Cliente HTTP base con manejo estandarizado de cabeceras, JSON y errores
+ * Cliente HTTP base con manejo estandarizado de cabeceras, JSON, renovación JWT y errores
  * @param {string} endpoint 
  * @param {RequestInit} [options={}] 
  * @returns {Promise<any>}
  */
-export async function request(endpoint, options = {}) {
+export async function request(endpoint, options = {}, _retried = false) {
   const activeRole = localStorage.getItem('agrostock_active_role') || 'OWNER';
   const activeTenant = localStorage.getItem('agrostock_active_tenant') || '00000000-0000-0000-0000-000000000001';
   const activeToken = localStorage.getItem('agrostock_token');
@@ -27,13 +56,38 @@ export async function request(endpoint, options = {}) {
 
   const config = {
     ...options,
+    credentials: options.credentials || 'same-origin',
     headers: {
       ...defaultHeaders,
       ...options.headers
     }
   };
 
-  const response = await fetch(endpoint, config);
+  const isGet = !config.method || config.method.toUpperCase() === 'GET';
+  const isCacheableGet = isGet && !endpoint.startsWith('/api/auth/') && !endpoint.startsWith('/api/backup');
+
+  let response;
+  try {
+    response = await fetch(endpoint, config);
+  } catch (networkErr) {
+    if (isCacheableGet) {
+      const cached = await getCachedApiResponse(endpoint);
+      if (cached !== null) {
+        return cached;
+      }
+    }
+    throw networkErr;
+  }
+
+  if (response.status === 401
+      && !_retried
+      && !endpoint.includes('/api/auth/login')
+      && !endpoint.includes('/api/auth/refresh')) {
+    const newToken = await tryRefreshAccessToken();
+    if (newToken) {
+      return request(endpoint, options, true);
+    }
+  }
 
   if (!response.ok) {
     if (response.status === 401 && !endpoint.includes('/api/auth/login')) {
@@ -58,7 +112,11 @@ export async function request(endpoint, options = {}) {
 
   const contentType = response.headers.get('content-type');
   if (contentType && contentType.includes('application/json')) {
-    return await response.json();
+    const jsonData = await response.json();
+    if (isCacheableGet) {
+      cacheApiResponse(endpoint, jsonData);
+    }
+    return jsonData;
   }
   return await response.text();
 }
@@ -94,6 +152,14 @@ export const batchesApi = {
   collectiveWeigh: (batchId, weighData) => request(`/api/batches/${encodeURIComponent(batchId)}/collective-weigh`, {
     method: 'POST',
     body: JSON.stringify(weighData)
+  }),
+  wean: (batchId, data) => request(`/api/batches/${encodeURIComponent(batchId)}/wean`, {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  reclassify: (batchId, data) => request(`/api/batches/${encodeURIComponent(batchId)}/reclassify`, {
+    method: 'POST',
+    body: JSON.stringify(data)
   })
 };
 
@@ -103,6 +169,38 @@ export const paddocksApi = {
   create: (data) => request('/api/paddocks', {
     method: 'POST',
     body: JSON.stringify(data)
+  }),
+  update: (id, data) => request(`/api/paddocks/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data)
+  }),
+  updateGeometry: (id, geometryGeojson) => request(`/api/paddocks/${encodeURIComponent(id)}/geometry`, {
+    method: 'PUT',
+    body: JSON.stringify({ geometry_geojson: geometryGeojson })
+  })
+};
+
+// ==================== PLUVIOMETRÍA E INFRAESTRUCTURA DE CAMPO ====================
+export const fieldOpsApi = {
+  getRainfall: () => request('/api/rainfall'),
+  createRainfall: (data) => request('/api/rainfall', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  deleteRainfall: (id) => request(`/api/rainfall/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  }),
+  getInfrastructure: (paddockId = null) => request(paddockId ? `/api/infrastructure?paddockId=${encodeURIComponent(paddockId)}` : '/api/infrastructure'),
+  createInfrastructure: (data) => request('/api/infrastructure', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  updateInfrastructure: (id, payload) => request(`/api/infrastructure/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload)
+  }),
+  deleteInfrastructure: (id) => request(`/api/infrastructure/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
   })
 };
 
@@ -153,7 +251,16 @@ export const healthScheduleApi = {
 
 // ==================== ANIMALES Y TRAZABILIDAD (CARAVANAS) ====================
 export const animalsApi = {
-  getAll: () => request('/api/animals'),
+  getAll: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.category_id) qs.set('category_id', params.category_id);
+    if (params.paddock_id) qs.set('paddock_id', params.paddock_id);
+    if (params.page !== undefined && params.page !== null) qs.set('page', String(params.page));
+    if (params.size !== undefined && params.size !== null) qs.set('size', String(params.size));
+    const query = qs.toString();
+    return request(query ? `/api/animals?${query}` : '/api/animals');
+  },
   getByIdOrTag: (idOrTag) => request(`/api/animals/${encodeURIComponent(idOrTag)}`),
   create: (data) => request('/api/animals', {
     method: 'POST',
@@ -198,6 +305,25 @@ export const dispatchesApi = {
   }
 };
 
+// ==================== REPRODUCCIÓN Y CRÍA ====================
+export const reproductionApi = {
+  getSeasons: () => request('/api/reproduction/seasons'),
+  createSeason: (data) => request('/api/reproduction/seasons', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  updateVenerealStatus: (id, payload) => request(`/api/reproduction/seasons/${encodeURIComponent(id)}/venereal-status`, {
+    method: 'PUT',
+    body: JSON.stringify(payload)
+  }),
+  getPregnancyChecks: () => request('/api/reproduction/pregnancy-checks'),
+  recordPregnancyCheck: (data) => request('/api/reproduction/pregnancy-checks', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  getMetrics: () => request('/api/reproduction/metrics')
+};
+
 // ==================== INTELIGENCIA Y PROYECCIONES ====================
 export const intelligenceApi = {
   getSlaughterProjections: () => request('/api/intelligence/slaughter-projections'),
@@ -223,6 +349,38 @@ export const economicsApi = {
     body: JSON.stringify(data)
   }),
   deleteExpense: (id) => request(`/api/economics/expenses/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  }),
+  getProductionResult: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.from) qs.append('from', params.from);
+    if (params.to) qs.append('to', params.to);
+    if (params.initialInventoryKg != null && params.initialInventoryKg !== '') qs.append('initialInventoryKg', params.initialInventoryKg);
+    const s = qs.toString();
+    return request(`/api/economics/production-result${s ? '?' + s : ''}`);
+  },
+  getPurchases: () => request('/api/economics/purchases'),
+  createPurchase: (data) => request('/api/economics/purchases', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  deletePurchase: (id) => request(`/api/economics/purchases/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  }),
+  getSettlements: () => request('/api/economics/settlements'),
+  createSettlement: (data) => request('/api/economics/settlements', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  deleteSettlement: (id) => request(`/api/economics/settlements/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  }),
+  getFixedCosts: () => request('/api/economics/fixed-costs'),
+  createFixedCost: (data) => request('/api/economics/fixed-costs', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  deleteFixedCost: (id) => request(`/api/economics/fixed-costs/${encodeURIComponent(id)}`, {
     method: 'DELETE'
   })
 };
@@ -268,12 +426,14 @@ export const api = {
   dashboard: dashboardApi,
   batches: batchesApi,
   paddocks: paddocksApi,
+  fieldOps: fieldOpsApi,
   categories: categoriesApi,
   supplies: suppliesApi,
   health: healthApi,
   healthSchedule: healthScheduleApi,
   animals: animalsApi,
   dispatches: dispatchesApi,
+  reproduction: reproductionApi,
   intelligence: intelligenceApi,
   economics: economicsApi,
   auth: authApi,

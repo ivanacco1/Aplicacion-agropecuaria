@@ -8,6 +8,7 @@ import com.agrostock.dto.BulkAnimalDeleteRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
@@ -23,27 +24,8 @@ public class AnimalService {
         this.jdbcClient = jdbcClient;
     }
 
-    public List<Map<String, Object>> getAllAnimals(String query, String categoryId, String paddockId) {
-        StringBuilder sql = new StringBuilder("""
-            SELECT 
-                a.id, a.tag_number, a.name, a.breed, a.gender, a.birth_date, a.weight_kg,
-                a.status, a.rfid_chip, a.notes, a.created_at,
-                a.reproductive_status, a.insemination_date, a.expected_calving_date, a.slaughter_target_date,
-                a.target_weight_kg,
-                lb.id as batch_id, lb.name as batch_name,
-                lc.id as category_id, lc.name as category_name,
-                COALESCE(p.id, pb.id) as paddock_id,
-                COALESCE(p.name, pb.name) as paddock_name
-            FROM individual_animals a
-            LEFT JOIN livestock_batches lb ON a.batch_id = lb.id
-            LEFT JOIN livestock_categories lc ON a.category_id = lc.id
-            LEFT JOIN paddocks p ON a.paddock_id = p.id
-            LEFT JOIN paddocks pb ON lb.paddock_id = pb.id
-            WHERE 1=1
-        """);
-
-        List<Object> params = new ArrayList<>();
-
+    private void appendAnimalFilterClause(StringBuilder sql, List<Object> params,
+                                          String query, String categoryId, String paddockId) {
         if (query != null && !query.isBlank()) {
             sql.append(" AND (LOWER(a.tag_number) LIKE ? OR LOWER(COALESCE(a.name, '')) LIKE ? OR LOWER(a.breed) LIKE ?)");
             String qLike = "%" + query.trim().toLowerCase() + "%";
@@ -62,55 +44,30 @@ public class AnimalService {
             params.add(paddockId);
             params.add(paddockId);
         }
-
-        sql.append(" ORDER BY a.tag_number ASC");
-
-        var clientQuery = jdbcClient.sql(sql.toString());
-        for (int i = 0; i < params.size(); i++) {
-            clientQuery.param(params.get(i));
-        }
-
-        List<Map<String, Object>> rows = clientQuery.query().listOfRows();
-        LocalDate today = LocalDate.now();
-
-        // Cargar todos los pesajes para calcular GDP (Ganancia Diaria de Peso)
-        List<Map<String, Object>> allWeighings = jdbcClient.sql("""
-            SELECT animal_id, event_date, weight_kg, created_at
-            FROM animal_events
-            WHERE event_type = 'pesaje' AND weight_kg > 0
-            ORDER BY event_date ASC, created_at ASC
-        """).query().listOfRows();
-
-        Map<String, List<Map<String, Object>>> weighingsByAnimal = new HashMap<>();
-        for (Map<String, Object> w : allWeighings) {
-            String aid = (String) w.get("animal_id");
-            weighingsByAnimal.computeIfAbsent(aid, k -> new ArrayList<>()).add(w);
-        }
-
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (Map<String, Object> r : rows) {
-            Map<String, Object> animal = new HashMap<>(r);
-            String animalId = (String) r.get("id");
-            String batchId = (String) r.get("batch_id");
-
-            // Carencia farmacológica (lote + tratamiento individual)
-            enrichWithdrawal(animal, animalId, batchId, today);
-
-            // 1. Cálculo de Ganancia Diaria de Peso (GDP) primero
-            List<Map<String, Object>> animalWeighings = weighingsByAnimal.getOrDefault(animalId, Collections.emptyList());
-            enrichGdp(animal, animalWeighings);
-
-            // 2. Cálculos Reproductivos y Proyección de Crecimiento / Faena
-            enrichReproductiveAndSlaughter(animal, today);
-
-            result.add(animal);
-        }
-
-        return result;
     }
 
-    public Map<String, Object> getAnimalById(String idOrTag) {
-        Optional<Map<String, Object>> animalOpt = jdbcClient.sql("""
+    private List<Map<String, Object>> queryAnimals(boolean withGenealogy, String query, String categoryId, String paddockId,
+                                                   Integer limit, Integer offset) {
+        StringBuilder sql = new StringBuilder(withGenealogy ? """
+            SELECT 
+                a.id, a.tag_number, a.name, a.breed, a.gender, a.birth_date, a.weight_kg,
+                a.status, a.rfid_chip, a.notes, a.created_at,
+                a.reproductive_status, a.insemination_date, a.expected_calving_date, a.slaughter_target_date,
+                a.target_weight_kg, a.mother_id, a.father_id, a.pregnancy_stage,
+                m.tag_number as mother_tag, f.tag_number as father_tag,
+                lb.id as batch_id, lb.name as batch_name,
+                lc.id as category_id, lc.name as category_name,
+                COALESCE(p.id, pb.id) as paddock_id,
+                COALESCE(p.name, pb.name) as paddock_name
+            FROM individual_animals a
+            LEFT JOIN individual_animals m ON a.mother_id = m.id
+            LEFT JOIN individual_animals f ON a.father_id = f.id
+            LEFT JOIN livestock_batches lb ON a.batch_id = lb.id
+            LEFT JOIN livestock_categories lc ON a.category_id = lc.id
+            LEFT JOIN paddocks p ON a.paddock_id = p.id
+            LEFT JOIN paddocks pb ON lb.paddock_id = pb.id
+            WHERE 1=1
+        """ : """
             SELECT 
                 a.id, a.tag_number, a.name, a.breed, a.gender, a.birth_date, a.weight_kg,
                 a.status, a.rfid_chip, a.notes, a.created_at,
@@ -125,9 +82,218 @@ public class AnimalService {
             LEFT JOIN livestock_categories lc ON a.category_id = lc.id
             LEFT JOIN paddocks p ON a.paddock_id = p.id
             LEFT JOIN paddocks pb ON lb.paddock_id = pb.id
-            WHERE a.id = ? OR a.tag_number = ?
-            LIMIT 1
-        """).params(idOrTag, idOrTag).query().listOfRows().stream().findFirst();
+            WHERE 1=1
+        """);
+
+        List<Object> params = new ArrayList<>();
+        appendAnimalFilterClause(sql, params, query, categoryId, paddockId);
+
+        sql.append(" ORDER BY a.tag_number ASC");
+        if (limit != null && offset != null) {
+            sql.append(" LIMIT ? OFFSET ?");
+            params.add(limit);
+            params.add(offset);
+        }
+
+        var clientQuery = jdbcClient.sql(sql.toString());
+        for (Object param : params) {
+            clientQuery.param(param);
+        }
+        return clientQuery.query().listOfRows();
+    }
+
+    private long countAnimals(String query, String categoryId, String paddockId) {
+        StringBuilder sql = new StringBuilder("""
+            SELECT COUNT(*)
+            FROM individual_animals a
+            LEFT JOIN livestock_batches lb ON a.batch_id = lb.id
+            WHERE 1=1
+        """);
+        List<Object> params = new ArrayList<>();
+        appendAnimalFilterClause(sql, params, query, categoryId, paddockId);
+
+        var clientQuery = jdbcClient.sql(sql.toString());
+        for (Object param : params) {
+            clientQuery.param(param);
+        }
+        return clientQuery.query(Long.class).single();
+    }
+
+    private List<Map<String, Object>> enrichAnimalList(List<Map<String, Object>> rows) {
+        if (rows.isEmpty()) {
+            return Collections.emptyList();
+        }
+        LocalDate today = LocalDate.now();
+        String todayStr = today.toString();
+
+        List<String> animalIds = rows.stream()
+            .map(r -> (String) r.get("id"))
+            .filter(id -> id != null && !id.isBlank())
+            .distinct()
+            .toList();
+
+        List<String> batchIds = rows.stream()
+            .map(r -> (String) r.get("batch_id"))
+            .filter(id -> id != null && !id.isBlank())
+            .distinct()
+            .toList();
+
+        Map<String, List<Map<String, Object>>> weighingsByAnimal = new HashMap<>();
+        if (!animalIds.isEmpty()) {
+            String placeholders = String.join(",", Collections.nCopies(animalIds.size(), "?"));
+            var weighQuery = jdbcClient.sql(String.format("""
+                SELECT animal_id, event_date, weight_kg, created_at
+                FROM animal_events
+                WHERE event_type = 'pesaje' AND weight_kg > 0 AND animal_id IN (%s)
+                ORDER BY event_date ASC, created_at ASC
+            """, placeholders));
+            for (String aid : animalIds) {
+                weighQuery.param(aid);
+            }
+            for (Map<String, Object> w : weighQuery.query().listOfRows()) {
+                String aid = (String) w.get("animal_id");
+                weighingsByAnimal.computeIfAbsent(aid, k -> new ArrayList<>()).add(w);
+            }
+        }
+
+        Map<String, Map<String, Object>> batchWithdrawals = new HashMap<>();
+        if (!batchIds.isEmpty()) {
+            String placeholders = String.join(",", Collections.nCopies(batchIds.size(), "?"));
+            var bwQuery = jdbcClient.sql(String.format("""
+                SELECT he.batch_id, he.withdrawal_end_date, s.name as medicine_name
+                FROM health_events he
+                JOIN supplies s ON he.supply_id = s.id
+                WHERE he.batch_id IN (%s) AND he.withdrawal_end_date >= ?
+                ORDER BY he.withdrawal_end_date DESC
+            """, placeholders));
+            for (String bid : batchIds) {
+                bwQuery.param(bid);
+            }
+            bwQuery.param(todayStr);
+            for (Map<String, Object> bw : bwQuery.query().listOfRows()) {
+                String bid = (String) bw.get("batch_id");
+                batchWithdrawals.putIfAbsent(bid, bw);
+            }
+        }
+
+        Map<String, Map<String, Object>> indWithdrawals = new HashMap<>();
+        if (!animalIds.isEmpty()) {
+            try {
+                String placeholders = String.join(",", Collections.nCopies(animalIds.size(), "?"));
+                var iwQuery = jdbcClient.sql(String.format("""
+                    SELECT ae.animal_id, ae.withdrawal_end_date, COALESCE(s.name, 'Tratamiento individual') as medicine_name
+                    FROM animal_events ae
+                    LEFT JOIN supplies s ON ae.supply_id = s.id
+                    WHERE ae.animal_id IN (%s) AND ae.withdrawal_end_date IS NOT NULL AND ae.withdrawal_end_date >= ?
+                    ORDER BY ae.withdrawal_end_date DESC
+                """, placeholders));
+                for (String aid : animalIds) {
+                    iwQuery.param(aid);
+                }
+                iwQuery.param(todayStr);
+                for (Map<String, Object> iw : iwQuery.query().listOfRows()) {
+                    String aid = (String) iw.get("animal_id");
+                    indWithdrawals.putIfAbsent(aid, iw);
+                }
+            } catch (Exception ignored) {
+                // Compatibilidad con esquemas de prueba antiguos sin columna withdrawal_end_date en animal_events
+            }
+        }
+
+        List<Map<String, Object>> result = new ArrayList<>(rows.size());
+        for (Map<String, Object> r : rows) {
+            Map<String, Object> animal = new HashMap<>(r);
+            String animalId = (String) r.get("id");
+            String batchId = (String) r.get("batch_id");
+
+            applyWithdrawal(animal, batchWithdrawals.get(batchId), indWithdrawals.get(animalId), today);
+            List<Map<String, Object>> animalWeighings = weighingsByAnimal.getOrDefault(animalId, Collections.emptyList());
+            enrichGdp(animal, animalWeighings);
+            enrichReproductiveAndSlaughter(animal, today);
+
+            result.add(animal);
+        }
+
+        return result;
+    }
+
+    public List<Map<String, Object>> getAllAnimals(String query, String categoryId, String paddockId) {
+        List<Map<String, Object>> rows;
+        try {
+            rows = queryAnimals(true, query, categoryId, paddockId, null, null);
+        } catch (Exception ex) {
+            rows = queryAnimals(false, query, categoryId, paddockId, null, null);
+        }
+        return enrichAnimalList(rows);
+    }
+
+    public Map<String, Object> getAnimalsPaged(String query, String categoryId, String paddockId, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(200, Math.max(1, size));
+        int offset = safePage * safeSize;
+
+        long total = countAnimals(query, categoryId, paddockId);
+        List<Map<String, Object>> rows;
+        try {
+            rows = queryAnimals(true, query, categoryId, paddockId, safeSize, offset);
+        } catch (Exception ex) {
+            rows = queryAnimals(false, query, categoryId, paddockId, safeSize, offset);
+        }
+
+        int totalPages = total == 0 ? 1 : (int) Math.ceil((double) total / safeSize);
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("items", enrichAnimalList(rows));
+        response.put("total", total);
+        response.put("page", safePage);
+        response.put("size", safeSize);
+        response.put("totalPages", totalPages);
+        return response;
+    }
+
+    public Map<String, Object> getAnimalById(String idOrTag) {
+        Optional<Map<String, Object>> animalOpt;
+        try {
+            animalOpt = jdbcClient.sql("""
+                SELECT 
+                    a.id, a.tag_number, a.name, a.breed, a.gender, a.birth_date, a.weight_kg,
+                    a.status, a.rfid_chip, a.notes, a.created_at,
+                    a.reproductive_status, a.insemination_date, a.expected_calving_date, a.slaughter_target_date,
+                    a.target_weight_kg, a.mother_id, a.father_id, a.pregnancy_stage,
+                    m.tag_number as mother_tag, f.tag_number as father_tag,
+                    lb.id as batch_id, lb.name as batch_name,
+                    lc.id as category_id, lc.name as category_name,
+                    COALESCE(p.id, pb.id) as paddock_id,
+                    COALESCE(p.name, pb.name) as paddock_name
+                FROM individual_animals a
+                LEFT JOIN individual_animals m ON a.mother_id = m.id
+                LEFT JOIN individual_animals f ON a.father_id = f.id
+                LEFT JOIN livestock_batches lb ON a.batch_id = lb.id
+                LEFT JOIN livestock_categories lc ON a.category_id = lc.id
+                LEFT JOIN paddocks p ON a.paddock_id = p.id
+                LEFT JOIN paddocks pb ON lb.paddock_id = pb.id
+                WHERE a.id = ? OR a.tag_number = ?
+                LIMIT 1
+            """).params(idOrTag, idOrTag).query().listOfRows().stream().findFirst();
+        } catch (Exception ex) {
+            animalOpt = jdbcClient.sql("""
+                SELECT 
+                    a.id, a.tag_number, a.name, a.breed, a.gender, a.birth_date, a.weight_kg,
+                    a.status, a.rfid_chip, a.notes, a.created_at,
+                    a.reproductive_status, a.insemination_date, a.expected_calving_date, a.slaughter_target_date,
+                    a.target_weight_kg,
+                    lb.id as batch_id, lb.name as batch_name,
+                    lc.id as category_id, lc.name as category_name,
+                    COALESCE(p.id, pb.id) as paddock_id,
+                    COALESCE(p.name, pb.name) as paddock_name
+                FROM individual_animals a
+                LEFT JOIN livestock_batches lb ON a.batch_id = lb.id
+                LEFT JOIN livestock_categories lc ON a.category_id = lc.id
+                LEFT JOIN paddocks p ON a.paddock_id = p.id
+                LEFT JOIN paddocks pb ON lb.paddock_id = pb.id
+                WHERE a.id = ? OR a.tag_number = ?
+                LIMIT 1
+            """).params(idOrTag, idOrTag).query().listOfRows().stream().findFirst();
+        }
 
         if (animalOpt.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Animal no encontrado con ID/Caravana: " + idOrTag);
@@ -211,49 +377,57 @@ public class AnimalService {
     }
 
     private void enrichWithdrawal(Map<String, Object> animal, String animalId, String batchId, LocalDate today) {
-        LocalDate latestEnd = null;
-        String medicine = null;
-        String source = null;
-
+        Map<String, Object> batchW = null;
         if (batchId != null && !batchId.isBlank()) {
-            Optional<Map<String, Object>> batchW = jdbcClient.sql("""
+            batchW = jdbcClient.sql("""
                 SELECT he.withdrawal_end_date, s.name as medicine_name
                 FROM health_events he
                 JOIN supplies s ON he.supply_id = s.id
                 WHERE he.batch_id = ? AND he.withdrawal_end_date >= ?
                 ORDER BY he.withdrawal_end_date DESC
                 LIMIT 1
-            """).params(batchId, today.toString()).query().listOfRows().stream().findFirst();
-
-            if (batchW.isPresent() && batchW.get().get("withdrawal_end_date") != null) {
-                try {
-                    latestEnd = LocalDate.parse((String) batchW.get().get("withdrawal_end_date"));
-                    medicine = (String) batchW.get().get("medicine_name");
-                    source = "lote";
-                } catch (Exception ignored) {}
-            }
+            """).params(batchId, today.toString()).query().listOfRows().stream().findFirst().orElse(null);
         }
 
+        Map<String, Object> indW = null;
         try {
-            Optional<Map<String, Object>> indW = jdbcClient.sql("""
+            indW = jdbcClient.sql("""
                 SELECT ae.withdrawal_end_date, COALESCE(s.name, 'Tratamiento individual') as medicine_name
                 FROM animal_events ae
                 LEFT JOIN supplies s ON ae.supply_id = s.id
                 WHERE ae.animal_id = ? AND ae.withdrawal_end_date IS NOT NULL AND ae.withdrawal_end_date >= ?
                 ORDER BY ae.withdrawal_end_date DESC
                 LIMIT 1
-            """).params(animalId, today.toString()).query().listOfRows().stream().findFirst();
-
-            if (indW.isPresent() && indW.get().get("withdrawal_end_date") != null) {
-                LocalDate indEnd = LocalDate.parse((String) indW.get().get("withdrawal_end_date"));
-                if (latestEnd == null || indEnd.isAfter(latestEnd) || indEnd.isEqual(latestEnd)) {
-                    latestEnd = indEnd;
-                    medicine = (String) indW.get().get("medicine_name");
-                    source = "individual";
-                }
-            }
+            """).params(animalId, today.toString()).query().listOfRows().stream().findFirst().orElse(null);
         } catch (Exception ignored) {
             // Compatibilidad con esquemas de prueba antiguos sin columna withdrawal_end_date en animal_events
+        }
+
+        applyWithdrawal(animal, batchW, indW, today);
+    }
+
+    private void applyWithdrawal(Map<String, Object> animal, Map<String, Object> batchW, Map<String, Object> indW, LocalDate today) {
+        LocalDate latestEnd = null;
+        String medicine = null;
+        String source = null;
+
+        if (batchW != null && batchW.get("withdrawal_end_date") != null) {
+            try {
+                latestEnd = LocalDate.parse((String) batchW.get("withdrawal_end_date"));
+                medicine = (String) batchW.get("medicine_name");
+                source = "lote";
+            } catch (Exception ignored) {}
+        }
+
+        if (indW != null && indW.get("withdrawal_end_date") != null) {
+            try {
+                LocalDate indEnd = LocalDate.parse((String) indW.get("withdrawal_end_date"));
+                if (latestEnd == null || indEnd.isAfter(latestEnd) || indEnd.isEqual(latestEnd)) {
+                    latestEnd = indEnd;
+                    medicine = (String) indW.get("medicine_name");
+                    source = "individual";
+                }
+            } catch (Exception ignored) {}
         }
 
         if (latestEnd != null) {
@@ -484,6 +658,7 @@ public class AnimalService {
         }
     }
 
+    @Transactional
     public Map<String, Object> createAnimal(AnimalCreate dto) {
         if (dto.tag_number() == null || dto.tag_number().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El número de caravana es obligatorio");
@@ -504,31 +679,67 @@ public class AnimalService {
 
         Double targetWeight = dto.target_weight_kg() != null && dto.target_weight_kg() > 0 ? dto.target_weight_kg() : 420.0;
 
-        jdbcClient.sql("""
-            INSERT INTO individual_animals (
-                id, tag_number, batch_id, category_id, paddock_id, name,
-                breed, gender, birth_date, weight_kg, status, rfid_chip, notes,
-                reproductive_status, insemination_date, expected_calving_date, slaughter_target_date, target_weight_kg
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'activo', ?, ?, ?, ?, ?, ?, ?)
-        """).params(
-                newId,
-                dto.tag_number().trim().toUpperCase(),
-                dto.batch_id(),
-                dto.category_id(),
-                dto.paddock_id(),
-                dto.name(),
-                dto.breed() != null ? dto.breed() : "Aberdeen Angus",
-                dto.gender() != null ? dto.gender() : "macho",
-                dto.birth_date(),
-                weight,
-                dto.rfid_chip(),
-                dto.notes(),
-                reproStatus,
-                dto.insemination_date(),
-                dto.expected_calving_date(),
-                dto.slaughter_target_date(),
-                targetWeight
-        ).update();
+        String motherId = (dto.mother_id() != null && !dto.mother_id().isBlank()) ? dto.mother_id().trim() : null;
+        String fatherId = (dto.father_id() != null && !dto.father_id().isBlank()) ? dto.father_id().trim() : null;
+        String pregStage = (dto.pregnancy_stage() != null && !dto.pregnancy_stage().isBlank()) ? dto.pregnancy_stage().trim().toLowerCase() : null;
+
+        try {
+            jdbcClient.sql("""
+                INSERT INTO individual_animals (
+                    id, tag_number, batch_id, category_id, paddock_id, name,
+                    breed, gender, birth_date, weight_kg, status, rfid_chip, notes,
+                    reproductive_status, insemination_date, expected_calving_date, slaughter_target_date, target_weight_kg,
+                    mother_id, father_id, pregnancy_stage
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'activo', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """).params(
+                    newId,
+                    dto.tag_number().trim().toUpperCase(),
+                    dto.batch_id(),
+                    dto.category_id(),
+                    dto.paddock_id(),
+                    dto.name(),
+                    dto.breed() != null ? dto.breed() : "Aberdeen Angus",
+                    dto.gender() != null ? dto.gender() : "macho",
+                    dto.birth_date(),
+                    weight,
+                    dto.rfid_chip(),
+                    dto.notes(),
+                    reproStatus,
+                    dto.insemination_date(),
+                    dto.expected_calving_date(),
+                    dto.slaughter_target_date(),
+                    targetWeight,
+                    motherId,
+                    fatherId,
+                    pregStage
+            ).update();
+        } catch (Exception ex) {
+            jdbcClient.sql("""
+                INSERT INTO individual_animals (
+                    id, tag_number, batch_id, category_id, paddock_id, name,
+                    breed, gender, birth_date, weight_kg, status, rfid_chip, notes,
+                    reproductive_status, insemination_date, expected_calving_date, slaughter_target_date, target_weight_kg
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'activo', ?, ?, ?, ?, ?, ?, ?)
+            """).params(
+                    newId,
+                    dto.tag_number().trim().toUpperCase(),
+                    dto.batch_id(),
+                    dto.category_id(),
+                    dto.paddock_id(),
+                    dto.name(),
+                    dto.breed() != null ? dto.breed() : "Aberdeen Angus",
+                    dto.gender() != null ? dto.gender() : "macho",
+                    dto.birth_date(),
+                    weight,
+                    dto.rfid_chip(),
+                    dto.notes(),
+                    reproStatus,
+                    dto.insemination_date(),
+                    dto.expected_calving_date(),
+                    dto.slaughter_target_date(),
+                    targetWeight
+            ).update();
+        }
 
         if (weight > 0) {
             jdbcClient.sql("""
@@ -540,20 +751,39 @@ public class AnimalService {
         return Map.of("id", newId, "status", "success", "tag_number", dto.tag_number().trim().toUpperCase());
     }
 
+    @Transactional
     public Map<String, Object> updateStatus(String animalId, AnimalStatusUpdate dto) {
         String repro = dto.reproductive_status() != null && !dto.reproductive_status().isBlank() ? dto.reproductive_status() : "normal";
         Double targetWeight = dto.target_weight_kg() != null && dto.target_weight_kg() > 0 ? dto.target_weight_kg() : 420.0;
         
-        int updated = jdbcClient.sql("""
-            UPDATE individual_animals 
-            SET reproductive_status = ?,
-                insemination_date = ?,
-                expected_calving_date = ?,
-                slaughter_target_date = ?,
-                target_weight_kg = COALESCE(?, target_weight_kg, 420.0),
-                updated_at = datetime('now', 'localtime')
-            WHERE id = ?
-        """).params(repro, dto.insemination_date(), dto.expected_calving_date(), dto.slaughter_target_date(), targetWeight, animalId).update();
+        int updated;
+        try {
+            updated = jdbcClient.sql("""
+                UPDATE individual_animals 
+                SET reproductive_status = ?,
+                    insemination_date = ?,
+                    expected_calving_date = ?,
+                    slaughter_target_date = ?,
+                    target_weight_kg = COALESCE(?, target_weight_kg, 420.0),
+                    mother_id = COALESCE(?, mother_id),
+                    father_id = COALESCE(?, father_id),
+                    pregnancy_stage = COALESCE(?, pregnancy_stage),
+                    updated_at = datetime('now', 'localtime')
+                WHERE id = ?
+            """).params(repro, dto.insemination_date(), dto.expected_calving_date(), dto.slaughter_target_date(),
+                    targetWeight, dto.mother_id(), dto.father_id(), dto.pregnancy_stage(), animalId).update();
+        } catch (Exception ex) {
+            updated = jdbcClient.sql("""
+                UPDATE individual_animals 
+                SET reproductive_status = ?,
+                    insemination_date = ?,
+                    expected_calving_date = ?,
+                    slaughter_target_date = ?,
+                    target_weight_kg = COALESCE(?, target_weight_kg, 420.0),
+                    updated_at = datetime('now', 'localtime')
+                WHERE id = ?
+            """).params(repro, dto.insemination_date(), dto.expected_calving_date(), dto.slaughter_target_date(), targetWeight, animalId).update();
+        }
 
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Animal no encontrado");
@@ -576,6 +806,7 @@ public class AnimalService {
         return Map.of("status", "success", "message", "Estado reproductivo y faena actualizados");
     }
 
+    @Transactional
     public Map<String, Object> recordWeighing(String animalId, AnimalWeighing dto) {
         if (dto.weight_kg() == null || dto.weight_kg() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El peso debe ser mayor a 0 kg");
@@ -601,22 +832,31 @@ public class AnimalService {
         String operator = dto.operator_name() != null ? dto.operator_name() : "Operario de Manga";
         String notes = dto.notes() != null && !dto.notes().isBlank() ? dto.notes() : "Pesaje registrado en control de manga";
 
+        LocalDate eventDate = LocalDate.now();
+        if (dto.event_date() != null && !dto.event_date().isBlank()) {
+            try {
+                eventDate = LocalDate.parse(dto.event_date().trim().substring(0, Math.min(10, dto.event_date().trim().length())));
+            } catch (Exception e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fecha de pesaje inválida (usar YYYY-MM-DD)");
+            }
+        }
+
         jdbcClient.sql("""
-            INSERT INTO animal_events (id, animal_id, event_type, weight_kg, operator_name, description)
-            VALUES (?, ?, 'pesaje', ?, ?, ?)
-        """).params(UUID.randomUUID().toString(), animalId, dto.weight_kg(), operator, notes).update();
+            INSERT INTO animal_events (id, animal_id, event_type, event_date, weight_kg, operator_name, description)
+            VALUES (?, ?, 'pesaje', ?, ?, ?, ?)
+        """).params(UUID.randomUUID().toString(), animalId, eventDate.toString(), dto.weight_kg(), operator, notes).update();
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("status", "success");
         resp.put("new_weight", dto.weight_kg());
+        resp.put("event_date", eventDate.toString());
 
         if (prevWeighingOpt.isPresent()) {
             double prevWeight = ((Number) prevWeighingOpt.get().get("weight_kg")).doubleValue();
             String prevDateStr = (String) prevWeighingOpt.get().get("event_date");
             try {
                 LocalDate prevDate = LocalDate.parse(prevDateStr);
-                LocalDate today = LocalDate.now();
-                long days = ChronoUnit.DAYS.between(prevDate, today);
+                long days = ChronoUnit.DAYS.between(prevDate, eventDate);
                 double diff = dto.weight_kg() - prevWeight;
                 resp.put("previous_weight", prevWeight);
                 resp.put("weight_gain_kg", Math.round(diff * 100.0) / 100.0);
@@ -638,6 +878,7 @@ public class AnimalService {
         return resp;
     }
 
+    @Transactional
     public Map<String, Object> recordTreatment(String animalId, AnimalTreatmentCreate dto) {
         if (dto == null || dto.supply_id() == null || dto.supply_id().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debe seleccionar un medicamento/insumo");
@@ -686,23 +927,17 @@ public class AnimalService {
 
         boolean stockDeducted = false;
         if (dto.warehouse_id() != null && !dto.warehouse_id().isBlank()) {
-            Optional<Map<String, Object>> stockOpt = jdbcClient.sql(
-                    "SELECT id, current_quantity FROM supply_stocks WHERE warehouse_id = ? AND supply_id = ?")
-                    .params(dto.warehouse_id(), dto.supply_id())
-                    .query().listOfRows().stream().findFirst();
-            if (stockOpt.isPresent()) {
-                double current = ((Number) stockOpt.get().get("current_quantity")).doubleValue();
-                if (current >= dose) {
-                    jdbcClient.sql("UPDATE supply_stocks SET current_quantity = ? WHERE id = ?")
-                            .params(Math.round((current - dose) * 100.0) / 100.0, stockOpt.get().get("id"))
-                            .update();
-                    jdbcClient.sql("""
-                        INSERT INTO supply_movements (id, warehouse_id, supply_id, movement_type, quantity, notes)
-                        VALUES (?, ?, ?, 'consumo_animal', ?, ?)
-                    """).params(UUID.randomUUID().toString(), dto.warehouse_id(), dto.supply_id(), -dose,
-                            "Tratamiento individual caravana " + tagNumber).update();
-                    stockDeducted = true;
-                }
+            int stockUpdated = jdbcClient.sql(
+                    "UPDATE supply_stocks SET current_quantity = ROUND(current_quantity - ?, 2) WHERE warehouse_id = ? AND supply_id = ? AND current_quantity >= ?")
+                    .params(dose, dto.warehouse_id(), dto.supply_id(), dose)
+                    .update();
+            if (stockUpdated > 0) {
+                jdbcClient.sql("""
+                    INSERT INTO supply_movements (id, warehouse_id, supply_id, movement_type, quantity, notes)
+                    VALUES (?, ?, ?, 'consumo_animal', ?, ?)
+                """).params(UUID.randomUUID().toString(), dto.warehouse_id(), dto.supply_id(), -dose,
+                        "Tratamiento individual caravana " + tagNumber).update();
+                stockDeducted = true;
             }
         }
 
@@ -739,6 +974,7 @@ public class AnimalService {
         return Map.of("status", "success", "message", "Animal eliminado");
     }
 
+    @Transactional
     public Map<String, Object> bulkDeleteAnimals(BulkAnimalDeleteRequest dto) {
         if (dto.animal_ids() == null || dto.animal_ids().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debe seleccionar al menos un animal para eliminar");

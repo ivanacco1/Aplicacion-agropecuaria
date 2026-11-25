@@ -3,6 +3,8 @@ package com.agrostock.config;
 import com.agrostock.tenant.TenantAwareDataSource;
 import com.agrostock.tenant.TenantDatabaseInterceptor;
 import com.zaxxer.hikari.HikariDataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,6 +17,8 @@ import java.util.UUID;
 
 @Configuration
 public class DatabaseConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(DatabaseConfig.class);
 
     @Value("${spring.datasource.url:jdbc:sqlite:ganaderia.db}")
     private String datasourceUrl;
@@ -43,6 +47,10 @@ public class DatabaseConfig {
             hikari.setPassword(datasourcePassword);
         }
         hikari.setMaximumPoolSize(maxPoolSize);
+        if (datasourceUrl != null && datasourceUrl.toLowerCase().startsWith("jdbc:sqlite:")) {
+            // Aplicar PRAGMAs en TODAS las conexiones del pool HikariCP
+            hikari.setConnectionInitSql("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+        }
 
         // Proxy Multi-Tenant: aplica set_config('app.current_tenant_id', ?, true) en PostgreSQL
         return new TenantAwareDataSource(hikari, tenantDatabaseInterceptor);
@@ -80,6 +88,13 @@ public class DatabaseConfig {
                     name TEXT NOT NULL,
                     hectares REAL NOT NULL,
                     status TEXT DEFAULT 'en_uso',
+                    forage_type TEXT DEFAULT 'campo_natural',
+                    estimated_biomass_kg_dm_ha REAL DEFAULT 1800.0,
+                    min_residual_kg_dm_ha REAL DEFAULT 800.0,
+                    max_grazing_days INTEGER,
+                    min_rest_days INTEGER,
+                    last_forage_assessment_date TEXT,
+                    geometry_geojson TEXT,
                     created_at TEXT DEFAULT (datetime('now', 'localtime'))
                 );
             """).update();
@@ -110,6 +125,7 @@ public class DatabaseConfig {
                     name TEXT NOT NULL,
                     head_count INTEGER NOT NULL CHECK (head_count >= 0),
                     average_weight_kg REAL,
+                    physiological_state TEXT DEFAULT 'general',
                     created_at TEXT DEFAULT (datetime('now', 'localtime')),
                     updated_at TEXT DEFAULT (datetime('now', 'localtime'))
                 );
@@ -205,6 +221,9 @@ public class DatabaseConfig {
                     expected_calving_date TEXT,
                     slaughter_target_date TEXT,
                     target_weight_kg REAL DEFAULT 420.0,
+                    mother_id TEXT REFERENCES individual_animals(id) ON DELETE SET NULL,
+                    father_id TEXT REFERENCES individual_animals(id) ON DELETE SET NULL,
+                    pregnancy_stage TEXT,
                     created_at TEXT DEFAULT (datetime('now', 'localtime')),
                     updated_at TEXT DEFAULT (datetime('now', 'localtime'))
                 );
@@ -286,6 +305,48 @@ public class DatabaseConfig {
             """).update();
 
             client.sql("""
+                CREATE TABLE IF NOT EXISTS breeding_seasons (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    female_batch_id TEXT NOT NULL REFERENCES livestock_batches(id) ON DELETE CASCADE,
+                    start_date TEXT NOT NULL,
+                    end_date TEXT,
+                    service_type TEXT DEFAULT 'servicio_natural',
+                    bull_count INTEGER DEFAULT 0,
+                    venereal_test_status TEXT DEFAULT 'pendiente',
+                    venereal_test_date TEXT,
+                    status TEXT DEFAULT 'activo',
+                    notes TEXT,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS breeding_season_bulls (
+                    id TEXT PRIMARY KEY,
+                    breeding_season_id TEXT NOT NULL REFERENCES breeding_seasons(id) ON DELETE CASCADE,
+                    animal_id TEXT NOT NULL REFERENCES individual_animals(id) ON DELETE CASCADE,
+                    tag_number TEXT NOT NULL,
+                    UNIQUE(breeding_season_id, animal_id)
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS pregnancy_checks (
+                    id TEXT PRIMARY KEY,
+                    breeding_season_id TEXT REFERENCES breeding_seasons(id) ON DELETE SET NULL,
+                    batch_id TEXT REFERENCES livestock_batches(id) ON DELETE CASCADE,
+                    animal_id TEXT REFERENCES individual_animals(id) ON DELETE SET NULL,
+                    check_date TEXT NOT NULL,
+                    result TEXT NOT NULL,
+                    heads_checked INTEGER DEFAULT 1,
+                    operator_name TEXT,
+                    notes TEXT,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
                 CREATE TABLE IF NOT EXISTS market_prices (
                     category_name TEXT PRIMARY KEY,
                     price_per_kg REAL NOT NULL,
@@ -305,6 +366,98 @@ public class DatabaseConfig {
                 );
             """).update();
 
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS livestock_purchases (
+                    id TEXT PRIMARY KEY,
+                    batch_id TEXT REFERENCES livestock_batches(id) ON DELETE SET NULL,
+                    category_id TEXT REFERENCES livestock_categories(id),
+                    purchase_date TEXT NOT NULL,
+                    supplier_name TEXT,
+                    head_count INTEGER NOT NULL CHECK (head_count > 0),
+                    total_weight_kg REAL NOT NULL CHECK (total_weight_kg > 0),
+                    price_per_kg REAL NOT NULL CHECK (price_per_kg > 0),
+                    freight_cost REAL DEFAULT 0.0,
+                    commission_cost REAL DEFAULT 0.0,
+                    total_cost REAL NOT NULL,
+                    notes TEXT,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS sale_settlements (
+                    id TEXT PRIMARY KEY,
+                    dispatch_note_id TEXT REFERENCES dispatch_notes(id) ON DELETE SET NULL,
+                    batch_id TEXT REFERENCES livestock_batches(id) ON DELETE SET NULL,
+                    settlement_date TEXT NOT NULL,
+                    buyer_name TEXT NOT NULL,
+                    head_count INTEGER NOT NULL CHECK (head_count > 0),
+                    live_weight_kg REAL NOT NULL CHECK (live_weight_kg > 0),
+                    carcass_weight_kg REAL,
+                    dressing_pct REAL,
+                    price_per_kg REAL NOT NULL CHECK (price_per_kg > 0),
+                    gross_amount REAL NOT NULL,
+                    commission_amount REAL DEFAULT 0.0,
+                    freight_amount REAL DEFAULT 0.0,
+                    tax_amount REAL DEFAULT 0.0,
+                    net_amount REAL NOT NULL,
+                    notes TEXT,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS fixed_operating_costs (
+                    id TEXT PRIMARY KEY,
+                    establishment_id TEXT REFERENCES establishments(id) ON DELETE SET NULL,
+                    cost_category TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    amount REAL NOT NULL CHECK (amount > 0),
+                    cost_date TEXT NOT NULL,
+                    period_month TEXT,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS rainfall_records (
+                    id TEXT PRIMARY KEY,
+                    establishment_id TEXT REFERENCES establishments(id) ON DELETE SET NULL,
+                    paddock_id TEXT REFERENCES paddocks(id) ON DELETE SET NULL,
+                    record_date TEXT NOT NULL,
+                    millimeters REAL NOT NULL CHECK (millimeters >= 0),
+                    operator_name TEXT,
+                    notes TEXT,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS paddock_infrastructure (
+                    id TEXT PRIMARY KEY,
+                    paddock_id TEXT NOT NULL REFERENCES paddocks(id) ON DELETE CASCADE,
+                    asset_type TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    condition_status TEXT NOT NULL DEFAULT 'operativo',
+                    last_inspection_date TEXT,
+                    reported_by TEXT,
+                    notes TEXT,
+                    updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+                );
+            """).update();
+
+            client.sql("""
+                CREATE TABLE IF NOT EXISTS idempotency_keys (
+                    idempotency_key TEXT NOT NULL,
+                    method TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    status_code INTEGER NOT NULL,
+                    response_body TEXT,
+                    created_at TEXT DEFAULT (datetime('now', 'localtime')),
+                    PRIMARY KEY (idempotency_key, method, path)
+                );
+            """).update();
+
             // Migraciones incrementales de columnas si faltan en SQLite local
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN reproductive_status TEXT DEFAULT 'normal'").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE individual_animals ADD COLUMN insemination_date TEXT").update(); } catch (Exception ignored) {}
@@ -316,6 +469,33 @@ public class DatabaseConfig {
             try { client.sql("ALTER TABLE animal_events ADD COLUMN dose REAL").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE animal_events ADD COLUMN withdrawal_end_date TEXT").update(); } catch (Exception ignored) {}
             try { client.sql("ALTER TABLE animal_events ADD COLUMN warehouse_id TEXT REFERENCES warehouses(id)").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE paddocks ADD COLUMN forage_type TEXT DEFAULT 'campo_natural'").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE paddocks ADD COLUMN estimated_biomass_kg_dm_ha REAL DEFAULT 1800.0").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE paddocks ADD COLUMN min_residual_kg_dm_ha REAL DEFAULT 800.0").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE paddocks ADD COLUMN max_grazing_days INTEGER").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE paddocks ADD COLUMN min_rest_days INTEGER").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE paddocks ADD COLUMN last_forage_assessment_date TEXT").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE paddocks ADD COLUMN geometry_geojson TEXT").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE livestock_batches ADD COLUMN physiological_state TEXT DEFAULT 'general'").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE individual_animals ADD COLUMN mother_id TEXT REFERENCES individual_animals(id) ON DELETE SET NULL").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE individual_animals ADD COLUMN father_id TEXT REFERENCES individual_animals(id) ON DELETE SET NULL").update(); } catch (Exception ignored) {}
+            try { client.sql("ALTER TABLE individual_animals ADD COLUMN pregnancy_stage TEXT").update(); } catch (Exception ignored) {}
+
+            // Índices para acelerar consultas frecuentes en caravanas, lotes, eventos y carencias
+            String[] indexes = {
+                "CREATE INDEX IF NOT EXISTS idx_batches_paddock_id ON livestock_batches(paddock_id)",
+                "CREATE INDEX IF NOT EXISTS idx_batches_category_id ON livestock_batches(category_id)",
+                "CREATE INDEX IF NOT EXISTS idx_animals_batch_id ON individual_animals(batch_id)",
+                "CREATE INDEX IF NOT EXISTS idx_animals_category_id ON individual_animals(category_id)",
+                "CREATE INDEX IF NOT EXISTS idx_animals_paddock_id ON individual_animals(paddock_id)",
+                "CREATE INDEX IF NOT EXISTS idx_animals_status ON individual_animals(status)",
+                "CREATE INDEX IF NOT EXISTS idx_animal_events_animal_type ON animal_events(animal_id, event_type, event_date)",
+                "CREATE INDEX IF NOT EXISTS idx_health_events_batch_withdrawal ON health_events(batch_id, withdrawal_end_date)",
+                "CREATE INDEX IF NOT EXISTS idx_movements_batch_date ON livestock_movements(batch_id, movement_date)"
+            };
+            for (String idxSql : indexes) {
+                try { client.sql(idxSql).update(); } catch (Exception ignored) {}
+            }
 
             // Pre-poblar precios de referencia de mercado (Cañuelas / Liniers) si no existen
             try {
@@ -365,7 +545,7 @@ public class DatabaseConfig {
             } catch (Exception ignored) {}
 
         } catch (Exception e) {
-            System.err.println("Aviso al configurar SQLite / Esquema: " + e.getMessage());
+            log.warn("Aviso al configurar SQLite / Esquema: {}", e.getMessage());
         }
         return client;
     }
@@ -379,10 +559,10 @@ public class DatabaseConfig {
         String p2 = UUID.randomUUID().toString();
         String p3 = UUID.randomUUID().toString();
         String p4 = UUID.randomUUID().toString();
-        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status) VALUES (?, ?, ?, ?, 'en_uso')").params(p1, estId, "Potrero El Bajo", 350.0).update();
-        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status) VALUES (?, ?, ?, ?, 'en_uso')").params(p2, estId, "Potrero El Molino", 220.0).update();
-        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status) VALUES (?, ?, ?, ?, 'en_uso')").params(p3, estId, "Lote Norte", 380.0).update();
-        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status) VALUES (?, ?, ?, ?, 'en_uso')").params(p4, estId, "Corral de Encierre & Feedlot", 100.0).update();
+        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, ?, 'en_uso', 'campo_natural', 1900.0, 800.0)").params(p1, estId, "Potrero El Bajo", 350.0).update();
+        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, ?, 'en_uso', 'pastura_consociada', 2400.0, 950.0)").params(p2, estId, "Potrero El Molino", 220.0).update();
+        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, ?, 'en_uso', 'alfalfa', 2600.0, 1000.0)").params(p3, estId, "Lote Norte", 380.0).update();
+        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, ?, 'en_uso', 'diferido', 1500.0, 700.0)").params(p4, estId, "Corral de Encierre & Feedlot", 100.0).update();
 
         String w1 = UUID.randomUUID().toString();
         String w2 = UUID.randomUUID().toString();

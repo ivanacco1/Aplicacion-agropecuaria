@@ -24,15 +24,16 @@ public class JwtTokenProvider {
     private final long refreshTokenValidityMs;
 
     public JwtTokenProvider(
-            @Value("${jwt.secret:AgroStockSaaS2026SuperSecureJwtSecretKeyMustBe32BytesLong!}") String secret,
+            @Value("${jwt.secret:}") String secret,
             @Value("${jwt.access-token-validity-ms:900000}") long accessTokenValidityMs, // 15 minutos por defecto
             @Value("${jwt.refresh-token-validity-ms:2592000000}") long refreshTokenValidityMs // 30 días por defecto
     ) {
-        // Garantizar al menos 256 bits para HMAC-SHA256
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("JWT_SECRET (o propiedad jwt.secret) es obligatorio y debe tener al menos 32 bytes.");
+        }
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
-            String padded = String.format("%-32s", secret).replace(' ', '0');
-            keyBytes = padded.getBytes(StandardCharsets.UTF_8);
+            throw new IllegalStateException("JWT_SECRET debe tener al menos 32 bytes (256 bits) para HMAC-SHA256.");
         }
         this.secretKey = Keys.hmacShaKeyFor(keyBytes);
         this.accessTokenValidityMs = accessTokenValidityMs;

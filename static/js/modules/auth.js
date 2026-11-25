@@ -16,8 +16,23 @@ try {
  * Inicializa el estado de autenticación al arrancar la app.
  * @param {Function} refreshDataCallback 
  */
+let quickLoginEnabled = false;
+
 export async function initAuth(refreshDataCallback) {
   const token = localStorage.getItem('agrostock_token');
+
+  // Consultar configuración cliente (solo muestra Quick Login en modo dev)
+  try {
+    const res = await fetch('/api/auth/client-config', { headers: { 'Accept': 'application/json' } });
+    if (res.ok) {
+      const cfg = await res.json();
+      quickLoginEnabled = Boolean(cfg && cfg.quickLoginEnabled);
+      const qlSection = document.getElementById('quickLoginSection');
+      if (qlSection) {
+        qlSection.classList.toggle('hidden', !quickLoginEnabled);
+      }
+    }
+  } catch (_) {}
 
   // Escuchar expiración de token
   window.addEventListener('agrostock:auth_expired', () => {
@@ -35,8 +50,15 @@ export async function initAuth(refreshDataCallback) {
       updateUserNavbarUI(user);
       switchActiveRole(user.role);
     } catch (err) {
+      if (!err.status && currentUser) {
+        // Sin señal / modo offline: conservar sesión cacheada para operar en campo
+        console.warn('Sin conexión al validar sesión; usando sesión offline cacheada:', err);
+        updateUserNavbarUI(currentUser);
+        switchActiveRole(currentUser.role);
+        return;
+      }
       console.warn('Token no válido o expirado:', err);
-      // Limpiar y requerir login
+      // Limpiar y requerir login solo ante rechazo real (401/403) o sin usuario cacheado
       localStorage.removeItem('agrostock_token');
       localStorage.removeItem('agrostock_user');
       openLoginModal();
@@ -146,6 +168,7 @@ export async function handleLoginSubmit(event, refreshDataCallback) {
  * Acceso rápido para desarrollo / testing con las 4 cuentas precargadas
  */
 export function quickLogin(role, refreshDataCallback) {
+  if (!quickLoginEnabled) return;
   const credentials = {
     OWNER: { email: 'owner@agrostock.com', pass: 'password123' },
     VET: { email: 'vet@agrostock.com', pass: 'password123' },
@@ -248,8 +271,8 @@ export async function loadTeamMembers() {
       };
 
       const statusBadge = u.active
-        ? '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">Activo</span>'
-        : '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">Inactivo</span>';
+        ? '<span class="px-2 py-0.5 text-[11px] font-bold rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">Activo</span>'
+        : '<span class="px-2 py-0.5 text-[11px] font-bold rounded bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">Inactivo</span>';
 
       return `
         <tr class="border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">

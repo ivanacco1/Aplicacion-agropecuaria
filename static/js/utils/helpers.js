@@ -52,10 +52,10 @@ export function showToast(msg, type = 'success') {
 
   toastMsg.textContent = msg;
   const icons = {
-    success: '✅',
-    error: '❌',
-    warning: '⚠️',
-    info: 'ℹ️'
+    success: '<i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-500"></i>',
+    error: '<i data-lucide="x-circle" class="w-5 h-5 text-rose-500"></i>',
+    warning: '<i data-lucide="alert-triangle" class="w-5 h-5 text-amber-500"></i>',
+    info: '<i data-lucide="info" class="w-5 h-5 text-sky-500"></i>'
   };
 
   const bgClasses = {
@@ -66,10 +66,11 @@ export function showToast(msg, type = 'success') {
   };
 
   if (toastEmoji) {
-    toastEmoji.textContent = icons[type] || '✅';
+    toastEmoji.innerHTML = icons[type] || icons.success;
+    if (window.lucide) window.lucide.createIcons({ nodes: [toastEmoji] });
   }
 
-  toast.className = `fixed bottom-6 right-6 z-50 px-6 py-4 rounded-2xl shadow-2xl flex items-center space-x-3 transition transform duration-200 border-2 ${bgClasses[type] || bgClasses.success} translate-y-0 opacity-100 pointer-events-auto`;
+  toast.className = `fixed bottom-6 right-6 z-50 px-6 py-4 rounded-lg shadow-2xl flex items-center space-x-3 transition transform duration-200 border-2 ${bgClasses[type] || bgClasses.success} translate-y-0 opacity-100 pointer-events-auto`;
 
   if (type === 'success') {
     sounds.playPositiveChime();

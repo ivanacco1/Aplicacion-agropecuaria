@@ -11,6 +11,9 @@ import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -35,6 +38,7 @@ import java.util.UUID;
 @Service
 public class AuthService {
 
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     public static final String REFRESH_TOKEN_COOKIE_NAME = "agrostock_refresh_token";
     private static final String DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001";
 
@@ -42,22 +46,31 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final com.agrostock.security.LoginRateLimiter loginRateLimiter;
+    private final boolean seedDemoUsers;
+    private final boolean allowPublicRegistration;
+    private final boolean cookieSecure;
 
     @org.springframework.beans.factory.annotation.Autowired
     public AuthService(JdbcClient jdbcClient,
                        PasswordEncoder passwordEncoder,
                        JwtTokenProvider jwtTokenProvider,
-                       com.agrostock.security.LoginRateLimiter loginRateLimiter) {
+                       com.agrostock.security.LoginRateLimiter loginRateLimiter,
+                       @Value("${security.seed-demo-users:false}") boolean seedDemoUsers,
+                       @Value("${security.allow-public-registration:false}") boolean allowPublicRegistration,
+                       @Value("${security.cookie.secure:false}") boolean cookieSecure) {
         this.jdbcClient = jdbcClient;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
         this.loginRateLimiter = loginRateLimiter != null ? loginRateLimiter : new com.agrostock.security.LoginRateLimiter();
+        this.seedDemoUsers = seedDemoUsers;
+        this.allowPublicRegistration = allowPublicRegistration;
+        this.cookieSecure = cookieSecure;
     }
 
     public AuthService(JdbcClient jdbcClient,
                        PasswordEncoder passwordEncoder,
                        JwtTokenProvider jwtTokenProvider) {
-        this(jdbcClient, passwordEncoder, jwtTokenProvider, new com.agrostock.security.LoginRateLimiter());
+        this(jdbcClient, passwordEncoder, jwtTokenProvider, new com.agrostock.security.LoginRateLimiter(), true, true, false);
     }
 
     @PostConstruct
@@ -109,38 +122,40 @@ public class AuthService {
                 """).params(DEFAULT_TENANT_ID, "Establecimiento Don Pedro", "30-71234567-8", "01.002.0.00345/00", "ENTERPRISE").update();
             }
 
-            // 3. Sembrar Usuarios con los 4 roles RBAC si la tabla de usuarios está vacía
-            long userCount = jdbcClient.sql("SELECT COUNT(*) FROM users").query(Long.class).single();
-            if (userCount == 0) {
-                String defaultPassHash = passwordEncoder.encode("password123");
+            // 3. Sembrar Usuarios de demostración únicamente si security.seed-demo-users=true (perfil dev)
+            if (seedDemoUsers) {
+                long userCount = jdbcClient.sql("SELECT COUNT(*) FROM users").query(Long.class).single();
+                if (userCount == 0) {
+                    String defaultPassHash = passwordEncoder.encode("password123");
 
-                // OWNER (Dueño / Administrador general)
-                jdbcClient.sql("""
-                    INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
-                    VALUES (?, ?, ?, ?, ?, ?, 1)
-                """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "owner@agrostock.com", defaultPassHash, "Juan Pedro Hernandez (Dueño)", "OWNER").update();
+                    // OWNER (Dueño / Administrador general)
+                    jdbcClient.sql("""
+                        INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
+                        VALUES (?, ?, ?, ?, ?, ?, 1)
+                    """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "owner@agrostock.com", defaultPassHash, "Juan Pedro Hernandez (Dueño)", "OWNER").update();
 
-                // VET (Veterinario de Campo)
-                jdbcClient.sql("""
-                    INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
-                    VALUES (?, ?, ?, ?, ?, ?, 1)
-                """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "vet@agrostock.com", defaultPassHash, "Dra. Sofía Martínez (Veterinaria)", "VET").update();
+                    // VET (Veterinario de Campo)
+                    jdbcClient.sql("""
+                        INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
+                        VALUES (?, ?, ?, ?, ?, ?, 1)
+                    """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "vet@agrostock.com", defaultPassHash, "Dra. Sofía Martínez (Veterinaria)", "VET").update();
 
-                // FOREMAN (Capataz de Manga)
-                jdbcClient.sql("""
-                    INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
-                    VALUES (?, ?, ?, ?, ?, ?, 1)
-                """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "capataz@agrostock.com", defaultPassHash, "Esteban Benítez (Capataz)", "FOREMAN").update();
+                    // FOREMAN (Capataz de Manga)
+                    jdbcClient.sql("""
+                        INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
+                        VALUES (?, ?, ?, ?, ?, ?, 1)
+                    """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "capataz@agrostock.com", defaultPassHash, "Esteban Benítez (Capataz)", "FOREMAN").update();
 
-                // VIEWER (Inversor / Auditor)
-                jdbcClient.sql("""
-                    INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
-                    VALUES (?, ?, ?, ?, ?, ?, 1)
-                """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "inversor@agrostock.com", defaultPassHash, "Grupo Inversor Pampa Sur", "VIEWER").update();
+                    // VIEWER (Inversor / Auditor)
+                    jdbcClient.sql("""
+                        INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
+                        VALUES (?, ?, ?, ?, ?, ?, 1)
+                    """).params(UUID.randomUUID().toString(), DEFAULT_TENANT_ID, "inversor@agrostock.com", defaultPassHash, "Grupo Inversor Pampa Sur", "VIEWER").update();
+                }
             }
 
         } catch (Exception e) {
-            System.err.println("Aviso al inicializar tablas de seguridad/tenants: " + e.getMessage());
+            log.warn("Aviso al inicializar tablas de seguridad/tenants: {}", e.getMessage());
         }
     }
 
@@ -218,13 +233,13 @@ public class AuthService {
 
         UserDbRow user = userOptional.get();
 
-        if (user.active() != 1) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La cuenta de usuario se encuentra suspendida o inactiva");
-        }
-
         if (!passwordEncoder.matches(request.password(), user.passwordHash())) {
             loginRateLimiter.recordFailedAttempt(rateLimitKey);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales de acceso inválidas");
+        }
+
+        if (user.active() != 1) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La cuenta de usuario se encuentra suspendida o inactiva");
         }
 
         // Login exitoso: reiniciar contador de intentos fallidos
@@ -359,7 +374,7 @@ public class AuthService {
         }
         ResponseCookie cookie = ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, "")
             .httpOnly(true)
-            .secure(false) // cambiar a true en HTTPS de producción
+            .secure(cookieSecure)
             .path("/api/auth")
             .maxAge(0)
             .sameSite("Lax")
@@ -369,6 +384,10 @@ public class AuthService {
 
     @Transactional
     public AuthResponse registerEstablishment(RegisterTenantRequest request, HttpServletResponse response) {
+        if (!allowPublicRegistration) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                "El registro público de establecimientos está deshabilitado en esta instancia.");
+        }
         // Validar si el email ya existe en la plataforma
         long existingUser = jdbcClient.sql("SELECT COUNT(*) FROM users WHERE LOWER(email) = LOWER(?)")
             .params(request.email().trim())
@@ -468,7 +487,7 @@ public class AuthService {
     private void addRefreshTokenCookie(HttpServletResponse response, String token) {
         ResponseCookie cookie = ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, token)
             .httpOnly(true)
-            .secure(false) // En producción Cloud detrás de TLS/HTTPS configurar a true
+            .secure(cookieSecure)
             .path("/api/auth")
             .maxAge(30L * 24 * 60 * 60) // 30 días
             .sameSite("Lax")

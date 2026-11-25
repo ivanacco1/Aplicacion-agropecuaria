@@ -1,7 +1,7 @@
 // AgroStock Ganadero - Módulo de Sanidad, Tratamientos y Libro Sanitario Oficial
 import { state } from '../state.js';
 import { healthApi, healthScheduleApi } from '../api.js';
-import { showToast } from '../utils/helpers.js';
+import { showToast, escapeHtml } from '../utils/helpers.js';
 import { sounds } from '../utils/sound.js';
 import { getActiveRole } from './rbac.js';
 
@@ -206,7 +206,7 @@ export function applyHealthFilters() {
         <td class="py-3.5 px-4">
           ${isUnderWithdrawal ? `
             <div class="inline-flex flex-col">
-              <span class="bg-rose-100 text-rose-800 border border-rose-300 text-xs px-2.5 py-1 rounded-full font-black flex items-center space-x-1">
+              <span class="bg-rose-100 text-rose-800 border border-rose-300 text-xs px-2.5 py-1 rounded font-black flex items-center space-x-1">
                 <span class="w-2 h-2 bg-rose-600 rounded-full animate-ping"></span>
                 <span>Faltan ${e.days_left} días</span>
               </span>
@@ -214,7 +214,7 @@ export function applyHealthFilters() {
             </div>
           ` : `
             <div class="inline-flex flex-col">
-              <span class="bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs px-2.5 py-1 rounded-full font-black">
+              <span class="bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs px-2.5 py-1 rounded font-black">
                 ✅ Apto para faena
               </span>
               ${e.withdrawal_end_date ? `<span class="text-xs text-slate-500 font-medium mt-1">Venció: ${e.withdrawal_end_date}</span>` : ''}
@@ -369,7 +369,7 @@ export function renderSanitarySchedule() {
   );
 
   if (list.length === 0) {
-    container.innerHTML = `<div class="col-span-full p-6 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-400 font-bold text-sm">No hay campañas sanitarias en esta categoría</div>`;
+    container.innerHTML = `<div class="col-span-full p-6 text-center bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-400 font-bold text-sm">No hay campañas sanitarias en esta categoría</div>`;
     return;
   }
 
@@ -401,11 +401,11 @@ export function renderSanitarySchedule() {
       : (c.days_until_due < 0 ? `Vencida hace ${Math.abs(c.days_until_due)} día(s)` : (c.days_until_due === 0 ? 'Vence HOY' : `Faltan ${c.days_until_due} día(s)`));
 
     return `
-      <div class="p-4 rounded-2xl border-2 shadow-sm flex flex-col justify-between gap-3 ${statusStyles[st] || statusStyles.pendiente}">
+      <div class="p-4 rounded-lg border-2 shadow-sm flex flex-col justify-between gap-3 ${statusStyles[st] || statusStyles.pendiente}">
         <div class="space-y-1.5">
           <div class="flex items-start justify-between gap-2">
             <h4 class="font-black text-slate-900 dark:text-white text-base leading-tight">${c.name}</h4>
-            <span class="text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap ${badgeStyles[st] || badgeStyles.pendiente}">
+            <span class="text-[10px] font-black px-2 py-0.5 rounded whitespace-nowrap ${badgeStyles[st] || badgeStyles.pendiente}">
               ${badgeLabels[st] || st.toUpperCase()}
             </span>
           </div>

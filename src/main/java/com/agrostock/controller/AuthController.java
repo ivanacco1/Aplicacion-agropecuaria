@@ -9,6 +9,8 @@ import com.agrostock.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,8 +27,22 @@ public class AuthController {
 
     private final AuthService authService;
 
+    @Value("${security.quick-login-enabled:false}")
+    private boolean quickLoginEnabled;
+
+    @Value("${security.allow-public-registration:false}")
+    private boolean allowPublicRegistration;
+
     public AuthController(AuthService authService) {
         this.authService = authService;
+    }
+
+    @GetMapping("/client-config")
+    public ResponseEntity<Map<String, Boolean>> getClientConfig() {
+        return ResponseEntity.ok(Map.of(
+                "quickLoginEnabled", quickLoginEnabled,
+                "allowPublicRegistration", allowPublicRegistration
+        ));
     }
 
     @PostMapping("/login")

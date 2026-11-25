@@ -28,7 +28,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final boolean autoDevAuth;
 
     public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider,
-                                   @Value("${security.auto-dev-auth:true}") boolean autoDevAuth) {
+                                   @Value("${security.auto-dev-auth:false}") boolean autoDevAuth) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.autoDevAuth = autoDevAuth;
     }

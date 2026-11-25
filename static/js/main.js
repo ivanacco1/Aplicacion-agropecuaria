@@ -15,6 +15,24 @@ import {
 import { api } from './api.js';
 
 import {
+  loadReproductionData,
+  submitBreedingSeason,
+  submitPregnancyCheck,
+  submitWeaning,
+  submitReclassification
+} from './modules/reproduction.js';
+
+import {
+  loadFieldOpsData,
+  submitRainfallRecord,
+  deleteRainfallRecord,
+  submitInfrastructureAsset,
+  changeInfrastructureStatus,
+  handleGisFileUpload,
+  generateDemoGisPolygons
+} from './modules/fieldOps.js';
+
+import {
   switchTab,
   getCurrentTab,
   initHashRouting,
@@ -110,9 +128,20 @@ import {
   confirmSale,
   openCollectiveWeighModal,
   updateCollectiveWeighPreview,
-  confirmCollectiveWeigh
+  confirmCollectiveWeigh,
+  openQuickWeighNumpad,
+  closeQuickWeighNumpad,
+  numpadPress,
+  numpadBackspace,
+  confirmNumpadWeigh
 } from './modules/manga.js';
-import { syncOfflineQueue } from './utils/offlineQueue.js';
+import {
+  syncOfflineQueue,
+  retryFailedMutation,
+  discardFailedMutation,
+  openOfflineConflictsModal,
+  closeOfflineConflictsModal
+} from './utils/offlineQueue.js';
 
 import {
   loadPaddocks,
@@ -146,6 +175,7 @@ import {
 
 import {
   loadAnimals,
+  goToAnimalPage,
   populateAnimalCategoryFilter,
   setAnimalFilterChip,
   filterAnimals,
@@ -211,7 +241,13 @@ import {
   openBatchMoveModalByName,
   submitBatchExpense,
   deleteBatchExpense,
-  onShrinkageChange
+  onShrinkageChange,
+  submitSaleSettlement,
+  deleteSaleSettlement,
+  submitLivestockPurchase,
+  deleteLivestockPurchase,
+  submitFixedCost,
+  deleteFixedCost
 } from './modules/economics.js';
 
 import {
@@ -308,6 +344,7 @@ registerTabHandler('manga', () => {
 });
 registerTabHandler('tratamientos', () => applyHealthFilters());
 registerTabHandler('plan_sanitario', () => loadSanitarySchedule());
+registerTabHandler('cria', () => loadReproductionData());
 registerTabHandler('caravanas', () => loadAnimals());
 registerTabHandler('guias', () => {
   initDispatchForm();
@@ -322,6 +359,7 @@ registerTabHandler('croquis', () => {
   if (state.summary && state.summary.paddocks) {
     renderPaddockCroquis(state.summary.paddocks);
   }
+  loadFieldOpsData();
 });
 
 // ==================== PATRÓN BRIDGE: EXPOSICIÓN A WINDOW ====================
@@ -450,8 +488,25 @@ Object.assign(window, {
   openDeleteBatchModal,
   confirmDeleteBatch: () => confirmDeleteBatch(refreshData),
 
+  // Cría, Reproducción, Destete y Pase de Categoría
+  loadReproductionData,
+  submitBreedingSeason: (e) => submitBreedingSeason(e, refreshData),
+  submitPregnancyCheck: (e) => submitPregnancyCheck(e, refreshData),
+  submitWeaning: (e) => submitWeaning(e, refreshData),
+  submitReclassification: (e) => submitReclassification(e, refreshData),
+
+  // Pluviometría, Infraestructura y Mapa GIS
+  loadFieldOpsData,
+  submitRainfallRecord: (e) => submitRainfallRecord(e, refreshData),
+  deleteRainfallRecord,
+  submitInfrastructureAsset,
+  changeInfrastructureStatus,
+  handleGisFileUpload: (e) => handleGisFileUpload(e, refreshData),
+  generateDemoGisPolygons: () => generateDemoGisPolygons(refreshData),
+
   // Caravanas, Trazabilidad, Gestación y Faena
   loadAnimals,
+  goToAnimalPage,
   populateAnimalCategoryFilter,
   setAnimalFilterChip,
   filterAnimals,
@@ -516,12 +571,27 @@ Object.assign(window, {
   submitBatchExpense,
   deleteBatchExpense,
   onShrinkageChange,
+  submitSaleSettlement,
+  deleteSaleSettlement,
+  submitLivestockPurchase,
+  deleteLivestockPurchase,
+  submitFixedCost,
+  deleteFixedCost,
 
-  // Pesadas Colectivas y Cola Offline
+  // Pesadas Colectivas, Numpad Manga y Cola Offline
   openCollectiveWeighModal,
   updateCollectiveWeighPreview,
   confirmCollectiveWeigh: () => confirmCollectiveWeigh(refreshData),
+  openQuickWeighNumpad,
+  closeQuickWeighNumpad,
+  numpadPress,
+  numpadBackspace,
+  confirmNumpadWeigh: () => confirmNumpadWeigh(refreshData),
   syncOfflineQueue: () => syncOfflineQueue(refreshData),
+  retryFailedMutation: (id) => retryFailedMutation(id, refreshData),
+  discardFailedMutation,
+  openOfflineConflictsModal,
+  closeOfflineConflictsModal,
 
   // Reportes y Ajustes
   loadSummary,

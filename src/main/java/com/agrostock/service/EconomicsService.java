@@ -1,13 +1,17 @@
 package com.agrostock.service;
 
 import com.agrostock.dto.BatchExpenseCreate;
+import com.agrostock.dto.FixedOperatingCostCreate;
+import com.agrostock.dto.LivestockPurchaseCreate;
 import com.agrostock.dto.MarketPriceUpdate;
+import com.agrostock.dto.SaleSettlementCreate;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @Service
@@ -347,5 +351,356 @@ public class EconomicsService {
             map.put((String) r.get("category_name"), ((Number) r.get("price_per_kg")).doubleValue());
         }
         return map;
+    }
+
+    // ==================== COMPRAS DE HACIENDA ====================
+
+    public List<Map<String, Object>> getPurchases() {
+        try {
+            return jdbcClient.sql("""
+                SELECT lp.*, lb.name as batch_name, lc.name as category_name
+                FROM livestock_purchases lp
+                LEFT JOIN livestock_batches lb ON lp.batch_id = lb.id
+                LEFT JOIN livestock_categories lc ON lp.category_id = lc.id
+                ORDER BY lp.purchase_date DESC, lp.created_at DESC
+            """).query().listOfRows();
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    public Map<String, Object> createPurchase(LivestockPurchaseCreate dto) {
+        if (dto == null || dto.head_count() == null || dto.head_count() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad de cabezas compradas debe ser mayor a 0");
+        }
+        if (dto.total_weight_kg() == null || dto.total_weight_kg() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El peso total comprado debe ser mayor a 0 kg");
+        }
+        if (dto.price_per_kg() == null || dto.price_per_kg() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El precio por kg debe ser mayor a 0");
+        }
+
+        double freight = dto.freight_cost() != null && dto.freight_cost() > 0 ? dto.freight_cost() : 0.0;
+        double commission = dto.commission_cost() != null && dto.commission_cost() > 0 ? dto.commission_cost() : 0.0;
+        double totalCost = Math.round((dto.total_weight_kg() * dto.price_per_kg() + freight + commission) * 100.0) / 100.0;
+        String purchaseDate = (dto.purchase_date() != null && !dto.purchase_date().isBlank())
+                ? dto.purchase_date().trim()
+                : LocalDate.now().toString();
+        String id = UUID.randomUUID().toString();
+
+        jdbcClient.sql("""
+            INSERT INTO livestock_purchases (
+                id, batch_id, category_id, purchase_date, supplier_name,
+                head_count, total_weight_kg, price_per_kg, freight_cost, commission_cost, total_cost, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """).params(
+                id,
+                (dto.batch_id() != null && !dto.batch_id().isBlank()) ? dto.batch_id() : null,
+                (dto.category_id() != null && !dto.category_id().isBlank()) ? dto.category_id() : null,
+                purchaseDate,
+                dto.supplier_name(),
+                dto.head_count(),
+                dto.total_weight_kg(),
+                dto.price_per_kg(),
+                freight,
+                commission,
+                totalCost,
+                dto.notes()
+        ).update();
+
+        return Map.of("id", id, "status", "success", "total_cost", totalCost, "purchase_date", purchaseDate);
+    }
+
+    public Map<String, Object> deletePurchase(String id) {
+        int rows = jdbcClient.sql("DELETE FROM livestock_purchases WHERE id = ?").param(id).update();
+        if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Compra no encontrada");
+        return Map.of("id", id, "status", "success");
+    }
+
+    // ==================== LIQUIDACIONES REALES DE VENTA ====================
+
+    public List<Map<String, Object>> getSaleSettlements() {
+        try {
+            return jdbcClient.sql("""
+                SELECT ss.*, dn.dispatch_number, lb.name as batch_name
+                FROM sale_settlements ss
+                LEFT JOIN dispatch_notes dn ON ss.dispatch_note_id = dn.id
+                LEFT JOIN livestock_batches lb ON ss.batch_id = lb.id
+                ORDER BY ss.settlement_date DESC, ss.created_at DESC
+            """).query().listOfRows();
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    public Map<String, Object> createSaleSettlement(SaleSettlementCreate dto) {
+        if (dto == null || dto.buyer_name() == null || dto.buyer_name().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El comprador / frigorífico es obligatorio");
+        }
+        if (dto.head_count() == null || dto.head_count() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad de cabezas vendidas debe ser mayor a 0");
+        }
+        if (dto.live_weight_kg() == null || dto.live_weight_kg() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El peso vivo vendido debe ser mayor a 0 kg");
+        }
+        if (dto.price_per_kg() == null || dto.price_per_kg() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El precio por kg debe ser mayor a 0");
+        }
+
+        Double carcassWeight = dto.carcass_weight_kg();
+        Double dressingPct = dto.dressing_pct();
+        if ((carcassWeight == null || carcassWeight <= 0) && dressingPct != null && dressingPct > 0) {
+            carcassWeight = Math.round(dto.live_weight_kg() * (dressingPct / 100.0) * 100.0) / 100.0;
+        } else if ((dressingPct == null || dressingPct <= 0) && carcassWeight != null && carcassWeight > 0) {
+            dressingPct = Math.round((carcassWeight / dto.live_weight_kg()) * 10000.0) / 100.0;
+        }
+
+        double billableKg = (Boolean.TRUE.equals(dto.price_is_carcass()) && carcassWeight != null && carcassWeight > 0)
+                ? carcassWeight
+                : dto.live_weight_kg();
+        double gross = Math.round(billableKg * dto.price_per_kg() * 100.0) / 100.0;
+        double commission = dto.commission_amount() != null && dto.commission_amount() > 0 ? dto.commission_amount() : 0.0;
+        double freight = dto.freight_amount() != null && dto.freight_amount() > 0 ? dto.freight_amount() : 0.0;
+        double tax = dto.tax_amount() != null && dto.tax_amount() > 0 ? dto.tax_amount() : 0.0;
+        double netAmount = Math.round((gross - commission - freight - tax) * 100.0) / 100.0;
+
+        String settlementDate = (dto.settlement_date() != null && !dto.settlement_date().isBlank())
+                ? dto.settlement_date().trim()
+                : LocalDate.now().toString();
+        String id = UUID.randomUUID().toString();
+
+        jdbcClient.sql("""
+            INSERT INTO sale_settlements (
+                id, dispatch_note_id, batch_id, settlement_date, buyer_name, head_count,
+                live_weight_kg, carcass_weight_kg, dressing_pct, price_per_kg,
+                gross_amount, commission_amount, freight_amount, tax_amount, net_amount, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """).params(
+                id,
+                (dto.dispatch_note_id() != null && !dto.dispatch_note_id().isBlank()) ? dto.dispatch_note_id() : null,
+                (dto.batch_id() != null && !dto.batch_id().isBlank()) ? dto.batch_id() : null,
+                settlementDate,
+                dto.buyer_name().trim(),
+                dto.head_count(),
+                dto.live_weight_kg(),
+                carcassWeight,
+                dressingPct,
+                dto.price_per_kg(),
+                gross,
+                commission,
+                freight,
+                tax,
+                netAmount,
+                dto.notes()
+        ).update();
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("id", id);
+        res.put("status", "success");
+        res.put("gross_amount", gross);
+        res.put("net_amount", netAmount);
+        res.put("carcass_weight_kg", carcassWeight);
+        res.put("dressing_pct", dressingPct);
+        return res;
+    }
+
+    public Map<String, Object> deleteSaleSettlement(String id) {
+        int rows = jdbcClient.sql("DELETE FROM sale_settlements WHERE id = ?").param(id).update();
+        if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Liquidación no encontrada");
+        return Map.of("id", id, "status", "success");
+    }
+
+    // ==================== COSTOS FIJOS / ESTRUCTURA ====================
+
+    public List<Map<String, Object>> getFixedCosts() {
+        try {
+            return jdbcClient.sql("""
+                SELECT fc.*, e.name as establishment_name
+                FROM fixed_operating_costs fc
+                LEFT JOIN establishments e ON fc.establishment_id = e.id
+                ORDER BY fc.cost_date DESC, fc.created_at DESC
+            """).query().listOfRows();
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    public Map<String, Object> createFixedCost(FixedOperatingCostCreate dto) {
+        if (dto == null || dto.description() == null || dto.description().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La descripción del costo fijo es obligatoria");
+        }
+        if (dto.amount() == null || dto.amount() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El monto debe ser mayor a 0");
+        }
+        String costDate = (dto.cost_date() != null && !dto.cost_date().isBlank())
+                ? dto.cost_date().trim()
+                : LocalDate.now().toString();
+        String periodMonth = costDate.length() >= 7 ? costDate.substring(0, 7) : null;
+        String category = (dto.cost_category() != null && !dto.cost_category().isBlank())
+                ? dto.cost_category().trim().toLowerCase()
+                : "otros";
+        String id = UUID.randomUUID().toString();
+
+        jdbcClient.sql("""
+            INSERT INTO fixed_operating_costs (id, establishment_id, cost_category, description, amount, cost_date, period_month)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """).params(
+                id,
+                (dto.establishment_id() != null && !dto.establishment_id().isBlank()) ? dto.establishment_id() : null,
+                category,
+                dto.description().trim(),
+                dto.amount(),
+                costDate,
+                periodMonth
+        ).update();
+
+        return Map.of("id", id, "status", "success", "amount", dto.amount(), "cost_category", category);
+    }
+
+    public Map<String, Object> deleteFixedCost(String id) {
+        int rows = jdbcClient.sql("DELETE FROM fixed_operating_costs WHERE id = ?").param(id).update();
+        if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Costo fijo no encontrado");
+        return Map.of("id", id, "status", "success");
+    }
+
+    // ==================== RESULTADO ECONÓMICO PRODUCTIVO & KG CARNE / HA ====================
+
+    public Map<String, Object> getProductionResult(String fromDateStr, String toDateStr, Double initialInventoryKgOverride) {
+        LocalDate toDate = (toDateStr != null && !toDateStr.isBlank()) ? LocalDate.parse(toDateStr.trim()) : LocalDate.now();
+        LocalDate fromDate = (fromDateStr != null && !fromDateStr.isBlank()) ? LocalDate.parse(fromDateStr.trim()) : toDate.minusDays(365);
+        long periodDays = Math.max(1L, ChronoUnit.DAYS.between(fromDate, toDate));
+        String from = fromDate.toString();
+        String to = toDate.toString();
+
+        Map<String, Object> stockSummary = getEconomicsSummary();
+        double closingWeightKg = ((Number) stockSummary.getOrDefault("gross_live_weight_kg", 0.0)).doubleValue();
+        double totalHectares = ((Number) stockSummary.getOrDefault("total_hectares", 1.0)).doubleValue();
+        double avgPriceKg = ((Number) stockSummary.getOrDefault("weighted_avg_price_per_kg", 0.0)).doubleValue();
+        double closingStockValuation = ((Number) stockSummary.getOrDefault("net_livestock_valuation", 0.0)).doubleValue();
+
+        long soldHeads = 0;
+        double soldLiveKg = 0.0, soldCarcassKg = 0.0, grossSales = 0.0, netSales = 0.0, avgDressingPct = 0.0;
+        try {
+            Map<String, Object> salesRow = jdbcClient.sql("""
+                SELECT COALESCE(SUM(head_count), 0) as heads,
+                       COALESCE(SUM(live_weight_kg), 0.0) as live_kg,
+                       COALESCE(SUM(COALESCE(carcass_weight_kg, 0.0)), 0.0) as carcass_kg,
+                       COALESCE(SUM(gross_amount), 0.0) as gross_amt,
+                       COALESCE(SUM(net_amount), 0.0) as net_amt
+                FROM sale_settlements
+                WHERE settlement_date >= ? AND settlement_date <= ?
+            """).params(from, to).query().singleRow();
+            soldHeads = ((Number) salesRow.get("heads")).longValue();
+            soldLiveKg = ((Number) salesRow.get("live_kg")).doubleValue();
+            soldCarcassKg = ((Number) salesRow.get("carcass_kg")).doubleValue();
+            grossSales = ((Number) salesRow.get("gross_amt")).doubleValue();
+            netSales = ((Number) salesRow.get("net_amt")).doubleValue();
+            if (soldLiveKg > 0 && soldCarcassKg > 0) {
+                avgDressingPct = Math.round((soldCarcassKg / soldLiveKg) * 1000.0) / 10.0;
+            }
+        } catch (Exception ignored) {}
+
+        long purchasedHeads = 0;
+        double purchasedKg = 0.0, totalPurchaseCost = 0.0;
+        try {
+            Map<String, Object> purRow = jdbcClient.sql("""
+                SELECT COALESCE(SUM(head_count), 0) as heads,
+                       COALESCE(SUM(total_weight_kg), 0.0) as total_kg,
+                       COALESCE(SUM(total_cost), 0.0) as total_cost
+                FROM livestock_purchases
+                WHERE purchase_date >= ? AND purchase_date <= ?
+            """).params(from, to).query().singleRow();
+            purchasedHeads = ((Number) purRow.get("heads")).longValue();
+            purchasedKg = ((Number) purRow.get("total_kg")).doubleValue();
+            totalPurchaseCost = ((Number) purRow.get("total_cost")).doubleValue();
+        } catch (Exception ignored) {}
+
+        double periodHealthCost = 0.0;
+        try {
+            Double hc = jdbcClient.sql("""
+                SELECT COALESCE(SUM(he.heads_treated * COALESCE(s.unit_cost, 0.0)), 0.0)
+                FROM health_events he
+                JOIN supplies s ON he.supply_id = s.id
+                WHERE he.application_date >= ? AND he.application_date <= ?
+            """).params(from, to).query(Double.class).single();
+            periodHealthCost = hc != null ? hc : 0.0;
+        } catch (Exception ignored) {}
+
+        double periodDirectExpenses = 0.0;
+        try {
+            Double de = jdbcClient.sql("""
+                SELECT COALESCE(SUM(amount), 0.0)
+                FROM batch_expenses
+                WHERE expense_date >= ? AND expense_date <= ?
+            """).params(from, to).query(Double.class).single();
+            periodDirectExpenses = de != null ? de : 0.0;
+        } catch (Exception ignored) {}
+
+        double fixedCosts = 0.0;
+        try {
+            Double fc = jdbcClient.sql("""
+                SELECT COALESCE(SUM(amount), 0.0)
+                FROM fixed_operating_costs
+                WHERE cost_date >= ? AND cost_date <= ?
+            """).params(from, to).query(Double.class).single();
+            fixedCosts = fc != null ? fc : 0.0;
+        } catch (Exception ignored) {}
+
+        double openingWeightKg = (initialInventoryKgOverride != null && initialInventoryKgOverride >= 0)
+                ? initialInventoryKgOverride
+                : closingWeightKg;
+        double inventoryWeightDeltaKg = Math.round((closingWeightKg - openingWeightKg) * 10.0) / 10.0;
+        double inventoryValuationDelta = Math.round(inventoryWeightDeltaKg * avgPriceKg);
+
+        // Producción física de carne (kg) = Ventas + Diferencia de Inventario - Compras
+        double meatProductionKg = Math.round((soldLiveKg + inventoryWeightDeltaKg - purchasedKg) * 10.0) / 10.0;
+        double meatKgPerHaYear = totalHectares > 0
+                ? Math.round((meatProductionKg / totalHectares) * (365.0 / periodDays) * 10.0) / 10.0
+                : 0.0;
+
+        double directCosts = Math.round(periodHealthCost + periodDirectExpenses);
+        double totalProductionValue = Math.round(netSales + inventoryValuationDelta - totalPurchaseCost);
+        double productiveGrossMargin = Math.round(totalProductionValue - directCosts);
+        double productiveNetMargin = Math.round(productiveGrossMargin - fixedCosts);
+        double productiveNetMarginPerHa = totalHectares > 0 ? Math.round(productiveNetMargin / totalHectares) : 0.0;
+        double realCostPerKgProduced = meatProductionKg > 0
+                ? Math.round(((directCosts + fixedCosts) / meatProductionKg) * 100.0) / 100.0
+                : 0.0;
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("from_date", from);
+        result.put("to_date", to);
+        result.put("period_days", periodDays);
+        result.put("total_hectares", totalHectares);
+
+        // Inventario patrimonial vs productivo
+        result.put("opening_stock_weight_kg", Math.round(openingWeightKg));
+        result.put("closing_stock_weight_kg", Math.round(closingWeightKg));
+        result.put("closing_stock_net_valuation", Math.round(closingStockValuation));
+        result.put("inventory_weight_delta_kg", inventoryWeightDeltaKg);
+        result.put("inventory_valuation_delta", inventoryValuationDelta);
+
+        // Ventas & Compras reales
+        result.put("sold_heads", soldHeads);
+        result.put("sold_live_weight_kg", Math.round(soldLiveKg * 10.0) / 10.0);
+        result.put("sold_carcass_weight_kg", Math.round(soldCarcassKg * 10.0) / 10.0);
+        result.put("avg_dressing_pct", avgDressingPct);
+        result.put("gross_sales_revenue", Math.round(grossSales));
+        result.put("net_sales_revenue", Math.round(netSales));
+        result.put("purchased_heads", purchasedHeads);
+        result.put("purchased_weight_kg", Math.round(purchasedKg * 10.0) / 10.0);
+        result.put("total_purchase_cost", Math.round(totalPurchaseCost));
+
+        // Indicador Rey & Márgenes
+        result.put("meat_production_kg", meatProductionKg);
+        result.put("meat_production_kg_ha_year", meatKgPerHaYear);
+        result.put("direct_costs", directCosts);
+        result.put("fixed_structure_costs", Math.round(fixedCosts));
+        result.put("total_production_value", totalProductionValue);
+        result.put("productive_gross_margin", productiveGrossMargin);
+        result.put("productive_net_margin", productiveNetMargin);
+        result.put("productive_net_margin_per_ha", productiveNetMarginPerHa);
+        result.put("real_cost_per_kg_produced", realCostPerKgProduced);
+        return result;
     }
 }

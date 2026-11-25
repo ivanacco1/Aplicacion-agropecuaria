@@ -1,7 +1,10 @@
 package com.agrostock.service;
 
 import com.agrostock.dto.BatchExpenseCreate;
+import com.agrostock.dto.FixedOperatingCostCreate;
+import com.agrostock.dto.LivestockPurchaseCreate;
 import com.agrostock.dto.MarketPriceUpdate;
+import com.agrostock.dto.SaleSettlementCreate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -9,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -25,13 +29,39 @@ class EconomicsServiceTest {
         dataSource = new SingleConnectionDataSource("jdbc:sqlite::memory:", true);
         jdbcClient = JdbcClient.create(dataSource);
 
+        jdbcClient.sql("CREATE TABLE establishments (id TEXT PRIMARY KEY, name TEXT)").update();
         jdbcClient.sql("CREATE TABLE paddocks (id TEXT PRIMARY KEY, name TEXT, hectares REAL)").update();
         jdbcClient.sql("CREATE TABLE livestock_categories (id TEXT PRIMARY KEY, name TEXT)").update();
         jdbcClient.sql("CREATE TABLE livestock_batches (id TEXT PRIMARY KEY, paddock_id TEXT, category_id TEXT, name TEXT, head_count INTEGER, average_weight_kg REAL)").update();
         jdbcClient.sql("CREATE TABLE market_prices (category_name TEXT PRIMARY KEY, price_per_kg REAL NOT NULL, updated_at TEXT)").update();
         jdbcClient.sql("CREATE TABLE supplies (id TEXT PRIMARY KEY, name TEXT, unit_cost REAL DEFAULT 0.0)").update();
-        jdbcClient.sql("CREATE TABLE health_events (id TEXT PRIMARY KEY, batch_id TEXT, supply_id TEXT, heads_treated INTEGER)").update();
+        jdbcClient.sql("CREATE TABLE health_events (id TEXT PRIMARY KEY, batch_id TEXT, supply_id TEXT, heads_treated INTEGER, application_date TEXT)").update();
         jdbcClient.sql("CREATE TABLE batch_expenses (id TEXT PRIMARY KEY, batch_id TEXT NOT NULL, expense_type TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, expense_date TEXT, created_at TEXT DEFAULT (datetime('now', 'localtime')))").update();
+        jdbcClient.sql("CREATE TABLE dispatch_notes (id TEXT PRIMARY KEY, dispatch_number TEXT)").update();
+        jdbcClient.sql("""
+            CREATE TABLE livestock_purchases (
+                id TEXT PRIMARY KEY, batch_id TEXT, category_id TEXT, purchase_date TEXT NOT NULL, supplier_name TEXT,
+                head_count INTEGER NOT NULL, total_weight_kg REAL NOT NULL, price_per_kg REAL NOT NULL,
+                freight_cost REAL DEFAULT 0.0, commission_cost REAL DEFAULT 0.0, total_cost REAL NOT NULL,
+                notes TEXT, created_at TEXT DEFAULT (datetime('now', 'localtime'))
+            )
+        """).update();
+        jdbcClient.sql("""
+            CREATE TABLE sale_settlements (
+                id TEXT PRIMARY KEY, dispatch_note_id TEXT, batch_id TEXT, settlement_date TEXT NOT NULL, buyer_name TEXT NOT NULL,
+                head_count INTEGER NOT NULL, live_weight_kg REAL NOT NULL, carcass_weight_kg REAL, dressing_pct REAL,
+                price_per_kg REAL NOT NULL, gross_amount REAL NOT NULL, commission_amount REAL DEFAULT 0.0,
+                freight_amount REAL DEFAULT 0.0, tax_amount REAL DEFAULT 0.0, net_amount REAL NOT NULL,
+                notes TEXT, created_at TEXT DEFAULT (datetime('now', 'localtime'))
+            )
+        """).update();
+        jdbcClient.sql("""
+            CREATE TABLE fixed_operating_costs (
+                id TEXT PRIMARY KEY, establishment_id TEXT, cost_category TEXT NOT NULL, description TEXT NOT NULL,
+                amount REAL NOT NULL, cost_date TEXT NOT NULL, period_month TEXT,
+                created_at TEXT DEFAULT (datetime('now', 'localtime'))
+            )
+        """).update();
 
         economicsService = new EconomicsService(jdbcClient);
     }
@@ -127,5 +157,51 @@ class EconomicsServiceTest {
         Map<String, Object> summary8 = economicsService.getEconomicsSummary(8.0);
         assertEquals(36800L, ((Number) summary8.get("net_commercial_weight_kg")).longValue());
         assertEquals(73600000L, ((Number) summary8.get("net_livestock_valuation")).longValue());
+    }
+
+    @Test
+    @DisplayName("Debe calcular resultado productivo real (ventas, compras, diferencia de inventario, costos fijos y kg carne/ha/año)")
+    void testGetProductionResult_CalculatesMeatPerHaAndNetResult() {
+        jdbcClient.sql("INSERT INTO paddocks (id, name, hectares) VALUES ('p1', 'Campo Ganadero', 100.0)").update();
+        jdbcClient.sql("INSERT INTO livestock_categories (id, name) VALUES ('c1', 'Novillo')").update();
+        // Stock final actual: 50 novillos * 440 kg = 22.000 kg
+        jdbcClient.sql("INSERT INTO livestock_batches (id, paddock_id, category_id, name, head_count, average_weight_kg) VALUES ('b1', 'p1', 'c1', 'Invernada', 50, 440.0)").update();
+        jdbcClient.sql("INSERT INTO market_prices (category_name, price_per_kg) VALUES ('Novillo', 2000.0)").update();
+
+        LocalDate today = LocalDate.now();
+        LocalDate from = today.minusDays(365);
+
+        // 1. Compra: 20 cabezas * 200 kg = 4.000 kg a $2.200/kg + $200.000 flete = $9.000.000
+        Map<String, Object> pur = economicsService.createPurchase(new LivestockPurchaseCreate(
+                "b1", "c1", today.minusDays(180).toString(), "Remate Feria",
+                20, 4000.0, 2200.0, 200000.0, 0.0, "Reposición"
+        ));
+        assertEquals(9000000.0, ((Number) pur.get("total_cost")).doubleValue(), 0.1);
+
+        // 2. Liquidación de venta: 40 cabezas, 18.000 kg vivos, 55% rinde = 9.900 kg carne a $3.800/kg gancho = $37.620.000 brutos - $1.620.000 gastos = $36.000.000 netos
+        Map<String, Object> settle = economicsService.createSaleSettlement(new SaleSettlementCreate(
+                null, "b1", today.minusDays(10).toString(), "Frigorífico Rioplatense",
+                40, 18000.0, null, 55.0, 3800.0, true, 800000.0, 500000.0, 320000.0, "Tropa faena"
+        ));
+        assertEquals(9900.0, ((Number) settle.get("carcass_weight_kg")).doubleValue(), 0.1);
+        assertEquals(36000000.0, ((Number) settle.get("net_amount")).doubleValue(), 0.1);
+
+        // 3. Gasto directo ($2.000.000) + Costo fijo ($4.000.000)
+        economicsService.createBatchExpense(new BatchExpenseCreate("b1", "alimentacion", "Suplemento maíz", 2000000.0, today.minusDays(30).toString()));
+        economicsService.createFixedCost(new FixedOperatingCostCreate(null, "personal", "Sueldos anuales", 4000000.0, today.minusDays(5).toString()));
+
+        // Stock inicial informado: 20.000 kg -> Diferencia inventario = 22.000 - 20.000 = +2.000 kg
+        // Producción física de carne = 18.000 (vendidos) + 2.000 (dif inv) - 4.000 (comprados) = 16.000 kg
+        // Sobre 100 ha en 365 días = 160.0 kg carne/ha/año
+        Map<String, Object> result = economicsService.getProductionResult(from.toString(), today.toString(), 20000.0);
+        assertEquals(16000.0, ((Number) result.get("meat_production_kg")).doubleValue(), 0.1);
+        assertEquals(160.0, ((Number) result.get("meat_production_kg_ha_year")).doubleValue(), 0.1);
+
+        // Valor producción = 36.000.000 (ventas netas) + 4.000.000 (2000kg * $2000 dif inv) - 9.000.000 (compras) = 31.000.000
+        // Margen bruto = 31.000.000 - 2.000.000 = 29.000.000
+        // Margen neto = 29.000.000 - 4.000.000 = 25.000.000
+        assertEquals(29000000L, ((Number) result.get("productive_gross_margin")).longValue());
+        assertEquals(25000000L, ((Number) result.get("productive_net_margin")).longValue());
+        assertEquals(250000L, ((Number) result.get("productive_net_margin_per_ha")).longValue());
     }
 }

@@ -116,14 +116,14 @@ export function updateSoundButtonUI() {
     if (text) text.textContent = "Audio Activado";
     if (icon) {
       icon.setAttribute('data-lucide', 'volume-2');
-      icon.className = "w-4 h-4 text-emerald-700";
+      icon.setAttribute('class', 'w-4 h-4 text-emerald-700');
     }
   } else {
     btn.className = "px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 flex items-center space-x-1.5 transition";
     if (text) text.textContent = "Silenciado";
     if (icon) {
       icon.setAttribute('data-lucide', 'volume-x');
-      icon.className = "w-4 h-4 text-slate-500";
+      icon.setAttribute('class', 'w-4 h-4 text-slate-500');
     }
   }
 

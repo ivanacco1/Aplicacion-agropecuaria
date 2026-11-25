@@ -383,3 +383,146 @@ export async function confirmCollectiveWeigh(refreshCallback) {
     showToast(err.message || 'Error al guardar pesada colectiva', 'error');
   }
 }
+
+// ==================== PESAJE TÁCTIL EN MANGA (NUMPAD HÁPTICO) ====================
+
+let numpadState = {
+  animalId: null,
+  earTag: null,
+  value: '0',
+  freshOpen: true
+};
+
+export function openQuickWeighNumpad(animalId = null, earTag = null, initialWeight = 380) {
+  let label = '';
+  let defaultVal = initialWeight;
+
+  if (animalId) {
+    label = `Caravana: ${earTag || animalId}`;
+  } else {
+    const batch = (state.batches || []).find(b => b.id === state.selectedMangaBatchId);
+    if (!batch) {
+      showToast('Selecciona un lote primero', 'error');
+      return;
+    }
+    label = `Lote: ${batch.name} (${batch.head_count || 0} cab)`;
+    if (batch.average_weight_kg && batch.average_weight_kg > 0) {
+      defaultVal = Math.round(batch.average_weight_kg);
+    }
+  }
+
+  numpadState = {
+    animalId: animalId || null,
+    earTag: earTag || null,
+    value: String(defaultVal || 0),
+    freshOpen: true
+  };
+
+  const tagEl = document.getElementById('numpadAnimalTag');
+  const valEl = document.getElementById('numpadDisplayValue');
+  if (tagEl) tagEl.textContent = label;
+  if (valEl) valEl.textContent = numpadState.value;
+
+  const modal = document.getElementById('quickWeighNumpadModal');
+  if (modal) modal.classList.remove('hidden');
+  hapticFeedback('light');
+}
+
+export function closeQuickWeighNumpad() {
+  closeModal('quickWeighNumpadModal');
+}
+
+export function numpadPress(digit) {
+  hapticFeedback('light');
+  let cur = numpadState.value || '0';
+
+  if (digit === '.5') {
+    if (numpadState.freshOpen) {
+      cur = '0.5';
+    } else if (!cur.includes('.')) {
+      cur = cur + '.5';
+    }
+    numpadState.freshOpen = false;
+  } else {
+    if (numpadState.freshOpen || cur === '0') {
+      cur = String(digit);
+      numpadState.freshOpen = false;
+    } else if (cur.length < 6) {
+      cur = cur + String(digit);
+    }
+  }
+
+  numpadState.value = cur;
+  const valEl = document.getElementById('numpadDisplayValue');
+  if (valEl) valEl.textContent = cur;
+}
+
+export function numpadBackspace() {
+  hapticFeedback('light');
+  numpadState.freshOpen = false;
+  let cur = numpadState.value || '0';
+  if (cur.endsWith('.5')) {
+    cur = cur.slice(0, -2);
+  } else {
+    cur = cur.slice(0, -1);
+  }
+  if (!cur) cur = '0';
+  numpadState.value = cur;
+  const valEl = document.getElementById('numpadDisplayValue');
+  if (valEl) valEl.textContent = cur;
+}
+
+export async function confirmNumpadWeigh(refreshCallback) {
+  const weight = parseFloat(numpadState.value);
+  if (!weight || weight <= 0) {
+    showToast('Ingresa un peso válido mayor a 0 kg', 'error');
+    return;
+  }
+
+  try {
+    let res;
+    if (numpadState.animalId) {
+      res = await executeWithOfflineFallback({
+        endpoint: `/api/animals/${encodeURIComponent(numpadState.animalId)}/weigh`,
+        method: 'POST',
+        body: { weight_kg: weight, notes: 'Pesaje táctil en manga' },
+        label: `Pesaje ${numpadState.earTag || numpadState.animalId}: ${weight} kg`
+      });
+    } else {
+      const batchId = state.selectedMangaBatchId;
+      const batch = (state.batches || []).find(b => b.id === batchId);
+      if (!batch) {
+        showToast('Selecciona un lote primero', 'error');
+        return;
+      }
+      const heads = Math.max(1, parseInt(batch.head_count, 10) || 1);
+      const totalKg = Math.round(weight * heads * 10) / 10;
+      batch.average_weight_kg = weight;
+
+      res = await executeWithOfflineFallback({
+        endpoint: `/api/batches/${encodeURIComponent(batchId)}/collective-weigh`,
+        method: 'POST',
+        body: {
+          total_weight_kg: totalKg,
+          head_count: heads,
+          notes: 'Pesaje táctil en manga'
+        },
+        label: `Pesaje manga ${batch.name}: ${weight} kg/cab`
+      });
+    }
+
+    closeQuickWeighNumpad();
+    hapticFeedback('light');
+    sounds.playPositiveChime();
+    sounds.speak(`${weight} kilos`);
+
+    if (res.offlineQueued) {
+      showToast(`Sin señal: pesaje (${weight} kg) guardado en cola offline`, 'warning');
+    } else {
+      showToast(`Pesaje registrado: ${weight} kg`, 'success');
+      if (typeof refreshCallback === 'function') refreshCallback();
+    }
+  } catch (err) {
+    showToast(err.message || 'Error al registrar pesada en manga', 'error');
+  }
+}

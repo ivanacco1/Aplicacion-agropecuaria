@@ -31,6 +31,10 @@ export const state = {
   animalViewMode: 'cards', // 'cards' o 'table'
   animalSortColumn: null, // 'tag', 'name', 'weight', 'gdp'
   animalSortDirection: 'asc',
+  animalPage: 0,
+  animalPageSize: 24,
+  animalTotal: 0,
+  animalTotalPages: 1,
   selectedAnimalIds: new Set(),
 
   // Operaciones de Manga, Pesaje y Ficha

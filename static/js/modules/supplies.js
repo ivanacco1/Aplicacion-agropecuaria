@@ -29,13 +29,13 @@ export function renderSuppliesGrid() {
     const isCritical = s.total_stock <= s.min_stock_alert;
     const isPharma = s.supply_type === 'medicamento' || s.supply_type === 'vacuna';
     return `
-      <div class="bg-white p-5 rounded-2xl shadow-sm border-2 ${isCritical ? 'border-rose-400 bg-rose-50/20' : 'border-slate-200'} flex flex-col justify-between">
+      <div class="bg-white p-5 rounded-lg shadow-sm border-2 ${isCritical ? 'border-rose-400 bg-rose-50/20' : 'border-slate-200'} flex flex-col justify-between">
         <div>
           <div class="flex justify-between items-start mb-2">
             <span class="text-xs font-black uppercase px-2.5 py-1 rounded-md ${isPharma ? 'bg-purple-100 text-purple-800' : 'bg-amber-100 text-amber-900'}">
               ${isPharma ? '💊 Fármaco' : '🌾 Alimento / Insumo'}
             </span>
-            ${isCritical ? '<span class="text-xs bg-rose-600 text-white font-black px-2.5 py-1 rounded-full animate-pulse">Queda Poco</span>' : ''}
+            ${isCritical ? '<span class="text-xs bg-rose-600 text-white font-black px-2.5 py-1 rounded animate-pulse">Queda Poco</span>' : ''}
           </div>
           <h4 class="font-black text-slate-900 text-lg mb-1">${s.name}</h4>
           

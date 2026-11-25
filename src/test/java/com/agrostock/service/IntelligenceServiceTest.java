@@ -183,4 +183,64 @@ class IntelligenceServiceTest {
         assertEquals(1, substitutes.size());
         assertEquals("TAG-CLEAN-SUB", substitutes.get(0).get("tag_number"));
     }
+
+    @Test
+    @DisplayName("Debe calcular EV fisiológico diferenciando vaca lactando, vaca seca y ternero")
+    void testCalculatePhysiologicalEvPerHead() {
+        double evLactando = IntelligenceService.calculatePhysiologicalEvPerHead("Vaca de Cría", "vaca_lactando", 420.0);
+        double evSeca = IntelligenceService.calculatePhysiologicalEvPerHead("Vaca de Cría", "vaca_seca", 420.0);
+        double evTernero = IntelligenceService.calculatePhysiologicalEvPerHead("Ternero", "general", 180.0);
+
+        assertTrue(evLactando >= 1.10, "Vaca lactando debe superar 1.10 EV, obtenido: " + evLactando);
+        assertTrue(evSeca <= 0.80, "Vaca seca debe ser <= 0.80 EV, obtenido: " + evSeca);
+        assertTrue(evLactando > evSeca);
+        assertEquals(0.60, evTernero, 0.05);
+    }
+
+    @Test
+    @DisplayName("Debe ajustar rotación dinámicamente según tipo de pastura y oferta forrajera (kg MS/ha)")
+    void testDynamicRotationAdvice_ForageTypeAndBiomass() {
+        jdbcClient.sql("ALTER TABLE paddocks ADD COLUMN forage_type TEXT DEFAULT 'campo_natural'").update();
+        jdbcClient.sql("ALTER TABLE paddocks ADD COLUMN estimated_biomass_kg_dm_ha REAL DEFAULT 1800.0").update();
+        jdbcClient.sql("ALTER TABLE paddocks ADD COLUMN min_residual_kg_dm_ha REAL DEFAULT 800.0").update();
+        jdbcClient.sql("ALTER TABLE paddocks ADD COLUMN max_grazing_days INTEGER").update();
+        jdbcClient.sql("ALTER TABLE paddocks ADD COLUMN min_rest_days INTEGER").update();
+        jdbcClient.sql("ALTER TABLE livestock_batches ADD COLUMN physiological_state TEXT DEFAULT 'general'").update();
+
+        // Potrero de Alfalfa con baja biomasa remanente y solo 8 días de pastoreo (< 14d fijos antiguos)
+        jdbcClient.sql("""
+            INSERT INTO paddocks (id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha)
+            VALUES ('p-alf', 'Potrero Alfalfa', 50.0, 'en_uso', 'alfalfa', 1050.0, 950.0)
+        """).update();
+        jdbcClient.sql("INSERT INTO livestock_categories (id, name) VALUES ('c-vaca', 'Vaca de Cría')").update();
+        jdbcClient.sql("""
+            INSERT INTO livestock_batches (id, paddock_id, category_id, name, head_count, average_weight_kg, physiological_state)
+            VALUES ('b-vacas', 'p-alf', 'c-vaca', 'Rodeo Cría Lactando', 45, 420.0, 'vaca_lactando')
+        """).update();
+
+        LocalDate today = LocalDate.now();
+        jdbcClient.sql("INSERT INTO livestock_movements (id, batch_id, movement_type, quantity, destination_paddock_id, movement_date) VALUES ('m-alf', 'b-vacas', 'ingreso', 45, 'p-alf', ?)")
+                .param(today.minusDays(8).toString()).update();
+
+        // Potrero en descanso con 28 días sobre alfalfa
+        jdbcClient.sql("""
+            INSERT INTO paddocks (id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha)
+            VALUES ('p-rest', 'Potrero Consociado', 60.0, 'en_descanso', 'pastura_consociada', 2500.0, 900.0)
+        """).update();
+        jdbcClient.sql("INSERT INTO livestock_movements (id, batch_id, movement_type, quantity, origin_paddock_id, movement_date) VALUES ('m-rest', 'b-vacas', 'salida', 45, 'p-rest', ?)")
+                .param(today.minusDays(28).toString()).update();
+
+        Map<String, Object> advice = intelligenceService.getPastureRotationAdvice();
+        assertNotNull(advice.get("season"));
+        List<Map<String, Object>> occupied = (List<Map<String, Object>>) advice.get("occupied_paddocks");
+        assertEquals(1, occupied.size());
+        Map<String, Object> alf = occupied.get(0);
+        assertEquals("alfalfa", alf.get("forage_type"));
+        assertEquals("CRÍTICA", alf.get("urgency"));
+        assertTrue(((Number) alf.get("stocking_ev_ha")).doubleValue() > 1.0, "Debe reflejar carga EV fisiológica de vacas lactando");
+
+        List<Map<String, Object>> recs = (List<Map<String, Object>>) advice.get("rotation_recommendations");
+        assertFalse(recs.isEmpty());
+        assertEquals("alta", recs.get(0).get("priority"));
+    }
 }

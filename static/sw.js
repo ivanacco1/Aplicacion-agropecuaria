@@ -1,9 +1,9 @@
-const CACHE_NAME = 'agrostock-v4';
+const CACHE_NAME = 'agrostock-v7';
 const STATIC_ASSETS = [
   '/',
+  '/static/css/tailwind.bundle.css?v=1.0.0',
   '/static/styles.css',
   '/static/manifest.json',
-  '/static/vendor/tailwindcss.js',
   '/static/vendor/lucide.min.js',
   '/static/vendor/chart.umd.min.js',
   '/static/js/main.js',
@@ -18,7 +18,9 @@ const STATIC_ASSETS = [
   '/static/js/modules/animals.js',
   '/static/js/modules/dispatches.js',
   '/static/js/modules/economics.js',
+  '/static/js/modules/fieldOps.js',
   '/static/js/modules/health.js',
+  '/static/js/modules/reproduction.js',
   '/static/js/modules/supplies.js',
   '/static/js/modules/rbac.js',
   '/static/js/modules/auth.js',
@@ -49,6 +51,11 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method === 'GET') {
+    const reqUrl = new URL(e.request.url);
+    if (reqUrl.origin === self.location.origin &&
+        (reqUrl.pathname.startsWith('/api/') || reqUrl.pathname.startsWith('/actuator/'))) {
+      return;
+    }
     e.respondWith(
       fetch(e.request)
         .then((res) => {

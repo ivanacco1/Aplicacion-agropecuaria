@@ -73,7 +73,13 @@ CREATE TABLE IF NOT EXISTS paddocks (
     establishment_id UUID REFERENCES establishments(id) ON DELETE SET NULL,
     name VARCHAR(100) NOT NULL,
     hectares NUMERIC(10, 2) NOT NULL DEFAULT 0.0,
-    forage_type VARCHAR(100),
+    forage_type VARCHAR(100) DEFAULT 'campo_natural',
+    estimated_biomass_kg_dm_ha NUMERIC(10, 2) DEFAULT 1800.0,
+    min_residual_kg_dm_ha NUMERIC(10, 2) DEFAULT 800.0,
+    max_grazing_days INTEGER,
+    min_rest_days INTEGER,
+    last_forage_assessment_date DATE,
+    geometry_geojson TEXT,
     status VARCHAR(50) DEFAULT 'disponible',
     notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
@@ -108,6 +114,7 @@ CREATE TABLE IF NOT EXISTS livestock_batches (
     paddock_id UUID REFERENCES paddocks(id),
     head_count INTEGER NOT NULL DEFAULT 0 CHECK (head_count >= 0),
     average_weight_kg NUMERIC(8, 2) DEFAULT 0.0,
+    physiological_state VARCHAR(50) DEFAULT 'general',
     notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
@@ -206,6 +213,9 @@ CREATE TABLE IF NOT EXISTS individual_animals (
     expected_calving_date DATE,
     slaughter_target_date DATE,
     target_weight_kg NUMERIC(8, 2) DEFAULT 420.0,
+    mother_id UUID REFERENCES individual_animals(id) ON DELETE SET NULL,
+    father_id UUID REFERENCES individual_animals(id) ON DELETE SET NULL,
+    pregnancy_stage VARCHAR(30),
     notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
@@ -269,6 +279,47 @@ CREATE TABLE IF NOT EXISTS dispatch_note_animals (
     CONSTRAINT uq_tenant_dispatch_animal UNIQUE (tenant_id, dispatch_note_id, animal_id)
 );
 
+-- Servicios / Entores y Raspaje Venéreo de Toros
+CREATE TABLE IF NOT EXISTS breeding_seasons (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    name VARCHAR(150) NOT NULL,
+    female_batch_id UUID NOT NULL REFERENCES livestock_batches(id) ON DELETE CASCADE,
+    start_date DATE NOT NULL,
+    end_date DATE,
+    service_type VARCHAR(40) DEFAULT 'servicio_natural',
+    bull_count INTEGER DEFAULT 0,
+    venereal_test_status VARCHAR(40) DEFAULT 'pendiente',
+    venereal_test_date DATE,
+    status VARCHAR(30) DEFAULT 'activo',
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE IF NOT EXISTS breeding_season_bulls (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    breeding_season_id UUID NOT NULL REFERENCES breeding_seasons(id) ON DELETE CASCADE,
+    animal_id UUID NOT NULL REFERENCES individual_animals(id) ON DELETE CASCADE,
+    tag_number VARCHAR(50) NOT NULL,
+    CONSTRAINT uq_tenant_season_bull UNIQUE (tenant_id, breeding_season_id, animal_id)
+);
+
+-- Tactos / Ecografías (Cabeza, Cuerpo, Cola, Vacía)
+CREATE TABLE IF NOT EXISTS pregnancy_checks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    breeding_season_id UUID REFERENCES breeding_seasons(id) ON DELETE SET NULL,
+    batch_id UUID REFERENCES livestock_batches(id) ON DELETE CASCADE,
+    animal_id UUID REFERENCES individual_animals(id) ON DELETE SET NULL,
+    check_date DATE NOT NULL,
+    result VARCHAR(30) NOT NULL CHECK (result IN ('cabeza', 'cuerpo', 'cola', 'vacia')),
+    heads_checked INTEGER DEFAULT 1 CHECK (heads_checked > 0),
+    operator_name VARCHAR(100),
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
 -- Precios de Referencia de Mercado por Categoría
 CREATE TABLE IF NOT EXISTS market_prices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -277,6 +328,86 @@ CREATE TABLE IF NOT EXISTS market_prices (
     price_per_kg NUMERIC(10, 2) NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT uq_tenant_market_price UNIQUE (tenant_id, category_name)
+);
+
+-- Compras de Hacienda / Reposición
+CREATE TABLE IF NOT EXISTS livestock_purchases (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    batch_id UUID REFERENCES livestock_batches(id) ON DELETE SET NULL,
+    category_id UUID REFERENCES livestock_categories(id),
+    purchase_date DATE NOT NULL,
+    supplier_name VARCHAR(150),
+    head_count INTEGER NOT NULL CHECK (head_count > 0),
+    total_weight_kg NUMERIC(12, 2) NOT NULL CHECK (total_weight_kg > 0),
+    price_per_kg NUMERIC(12, 2) NOT NULL CHECK (price_per_kg > 0),
+    freight_cost NUMERIC(12, 2) DEFAULT 0.0,
+    commission_cost NUMERIC(12, 2) DEFAULT 0.0,
+    total_cost NUMERIC(14, 2) NOT NULL,
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+-- Liquidaciones Reales de Venta (Frigorífico / Remate / Directa)
+CREATE TABLE IF NOT EXISTS sale_settlements (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    dispatch_note_id UUID REFERENCES dispatch_notes(id) ON DELETE SET NULL,
+    batch_id UUID REFERENCES livestock_batches(id) ON DELETE SET NULL,
+    settlement_date DATE NOT NULL,
+    buyer_name VARCHAR(150) NOT NULL,
+    head_count INTEGER NOT NULL CHECK (head_count > 0),
+    live_weight_kg NUMERIC(12, 2) NOT NULL CHECK (live_weight_kg > 0),
+    carcass_weight_kg NUMERIC(12, 2),
+    dressing_pct NUMERIC(5, 2),
+    price_per_kg NUMERIC(12, 2) NOT NULL CHECK (price_per_kg > 0),
+    gross_amount NUMERIC(14, 2) NOT NULL,
+    commission_amount NUMERIC(12, 2) DEFAULT 0.0,
+    freight_amount NUMERIC(12, 2) DEFAULT 0.0,
+    tax_amount NUMERIC(12, 2) DEFAULT 0.0,
+    net_amount NUMERIC(14, 2) NOT NULL,
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+-- Costos Fijos y Estructura del Establecimiento
+CREATE TABLE IF NOT EXISTS fixed_operating_costs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    establishment_id UUID REFERENCES establishments(id) ON DELETE SET NULL,
+    cost_category VARCHAR(60) NOT NULL,
+    description VARCHAR(200) NOT NULL,
+    amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+    cost_date DATE NOT NULL,
+    period_month VARCHAR(7),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+-- Registro de Lluvias / Pluviometría
+CREATE TABLE IF NOT EXISTS rainfall_records (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    establishment_id UUID REFERENCES establishments(id) ON DELETE SET NULL,
+    paddock_id UUID REFERENCES paddocks(id) ON DELETE SET NULL,
+    record_date DATE NOT NULL,
+    millimeters NUMERIC(8, 2) NOT NULL CHECK (millimeters >= 0),
+    operator_name VARCHAR(100),
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+-- Infraestructura y Mantenimiento por Potrero (Aguadas, Molinos, Alambrados)
+CREATE TABLE IF NOT EXISTS paddock_infrastructure (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    paddock_id UUID NOT NULL REFERENCES paddocks(id) ON DELETE CASCADE,
+    asset_type VARCHAR(50) NOT NULL,
+    name VARCHAR(150) NOT NULL,
+    condition_status VARCHAR(40) NOT NULL DEFAULT 'operativo',
+    last_inspection_date DATE,
+    reported_by VARCHAR(100),
+    notes TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
 -- ============================================================================
@@ -302,7 +433,15 @@ CREATE INDEX IF NOT EXISTS idx_animals_tenant_status ON individual_animals(tenan
 CREATE INDEX IF NOT EXISTS idx_animal_events_tenant ON animal_events(tenant_id, animal_id);
 CREATE INDEX IF NOT EXISTS idx_dispatches_tenant ON dispatch_notes(tenant_id, dispatch_date DESC);
 CREATE INDEX IF NOT EXISTS idx_dispatch_note_animals_tenant ON dispatch_note_animals(tenant_id, dispatch_note_id);
+CREATE INDEX IF NOT EXISTS idx_breeding_seasons_tenant ON breeding_seasons(tenant_id, start_date DESC);
+CREATE INDEX IF NOT EXISTS idx_breeding_season_bulls_tenant ON breeding_season_bulls(tenant_id, breeding_season_id);
+CREATE INDEX IF NOT EXISTS idx_pregnancy_checks_tenant ON pregnancy_checks(tenant_id, check_date DESC);
 CREATE INDEX IF NOT EXISTS idx_market_prices_tenant ON market_prices(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_livestock_purchases_tenant ON livestock_purchases(tenant_id, purchase_date DESC);
+CREATE INDEX IF NOT EXISTS idx_sale_settlements_tenant ON sale_settlements(tenant_id, settlement_date DESC);
+CREATE INDEX IF NOT EXISTS idx_fixed_operating_costs_tenant ON fixed_operating_costs(tenant_id, cost_date DESC);
+CREATE INDEX IF NOT EXISTS idx_rainfall_records_tenant ON rainfall_records(tenant_id, record_date DESC);
+CREATE INDEX IF NOT EXISTS idx_paddock_infrastructure_tenant ON paddock_infrastructure(tenant_id, paddock_id);
 
 -- ============================================================================
 -- 5. CONFIGURACIÓN DE POSTGRESQL ROW LEVEL SECURITY (RLS) NATIVO
@@ -337,7 +476,15 @@ DECLARE
         'animal_events',
         'dispatch_notes',
         'dispatch_note_animals',
-        'market_prices'
+        'breeding_seasons',
+        'breeding_season_bulls',
+        'pregnancy_checks',
+        'market_prices',
+        'livestock_purchases',
+        'sale_settlements',
+        'fixed_operating_costs',
+        'rainfall_records',
+        'paddock_infrastructure'
     ];
 BEGIN
     FOREACH tbl IN ARRAY tenant_tables

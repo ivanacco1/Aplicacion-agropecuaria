@@ -20,7 +20,8 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addViewControllers(ViewControllerRegistry registry) {
-        // Redirigir la raíz a index.html
+        // Redirigir la raíz a index.html y exponer sw.js en la raíz para scope '/'
         registry.addViewController("/").setViewName("forward:/static/index.html");
+        registry.addViewController("/sw.js").setViewName("forward:/static/sw.js");
     }
 }
