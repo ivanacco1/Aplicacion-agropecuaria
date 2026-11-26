@@ -15,6 +15,8 @@ import java.util.UUID;
 @Component
 public class TenantDatabaseInterceptor {
 
+    private volatile Boolean isPostgres;
+
     /**
      * Aplica o limpia el tenant_id actual del contexto en la conexión PostgreSQL activa.
      * En SQLite es no-operativo de forma segura.
@@ -26,8 +28,13 @@ public class TenantDatabaseInterceptor {
         UUID currentTenant = TenantContext.getTenantId();
 
         try {
-            String dbProductName = connection.getMetaData().getDatabaseProductName();
-            if (dbProductName != null && dbProductName.toLowerCase().contains("postgres")) {
+            Boolean pg = isPostgres;
+            if (pg == null) {
+                String dbProductName = connection.getMetaData().getDatabaseProductName();
+                pg = dbProductName != null && dbProductName.toLowerCase().contains("postgres");
+                isPostgres = pg;
+            }
+            if (pg) {
                 if (currentTenant == null) {
                     try (PreparedStatement ps = connection.prepareStatement("RESET app.current_tenant_id")) {
                         ps.execute();

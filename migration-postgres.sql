@@ -499,7 +499,7 @@ BEGIN
         -- Crear política de aislamiento estricto (Lectura y Escritura)
         EXECUTE format(
             'CREATE POLICY tenant_isolation_policy ON %I
-             AS RESTRICTIVE
+             AS PERMISSIVE
              FOR ALL
              TO PUBLIC
              USING (tenant_id = current_tenant())
@@ -514,80 +514,51 @@ ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS users_tenant_isolation ON users;
 CREATE POLICY users_tenant_isolation ON users
-    AS RESTRICTIVE
+    AS PERMISSIVE
     FOR ALL
     TO PUBLIC
     USING (tenant_id = current_tenant())
     WITH CHECK (tenant_id = current_tenant());
 
+-- RLS para refresh_tokens vinculado al tenant del usuario
+ALTER TABLE refresh_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE refresh_tokens FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS refresh_tokens_tenant_isolation ON refresh_tokens;
+CREATE POLICY refresh_tokens_tenant_isolation ON refresh_tokens
+    AS PERMISSIVE
+    FOR ALL
+    TO PUBLIC
+    USING (
+        EXISTS (
+            SELECT 1 FROM users u
+            WHERE u.id = refresh_tokens.user_id
+              AND u.tenant_id = current_tenant()
+        )
+    )
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM users u
+            WHERE u.id = refresh_tokens.user_id
+              AND u.tenant_id = current_tenant()
+        )
+    );
+
+-- Tabla de idempotencia HTTP
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    idempotency_key VARCHAR(128) NOT NULL,
+    method VARCHAR(16) NOT NULL,
+    path VARCHAR(255) NOT NULL,
+    status_code INTEGER NOT NULL,
+    response_body TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (idempotency_key, method, path)
+);
+
 -- ============================================================================
--- 6. DATOS SEMILLA (SEED DATA) PARA INICIO INMEDIATO DE OPERACIONES
+-- 6. DATOS SEMILLA (SOLO REFERENCIA DEV - NO EJECUTAR CREDENCIALES DEMO EN PROD)
 -- ============================================================================
-
--- Tenant Semilla Inicial (Migración de 'ganaderia.db' de Don Pedro)
-INSERT INTO tenants (id, name, tax_id, renspa, plan_tier, active)
-VALUES (
-    '00000000-0000-0000-0000-000000000001'::uuid,
-    'Establecimiento Don Pedro',
-    '30-71234567-8',
-    '01.002.0.00345/00',
-    'ENTERPRISE',
-    TRUE
-) ON CONFLICT (id) DO NOTHING;
-
--- Usuarios Iniciales con los 4 Roles RBAC (Password por defecto: 'password123')
--- Hash BCrypt: $2a$10$wKq9f2R7/4KjC7QZ90xU1e4e11nF4W3qFp/zO/i9Gq.3wXf2/z9cK
-INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
-VALUES
-(
-    '10000000-0000-0000-0000-000000000001'::uuid,
-    '00000000-0000-0000-0000-000000000001'::uuid,
-    'owner@agrostock.com',
-    '$2a$10$wKq9f2R7/4KjC7QZ90xU1e4e11nF4W3qFp/zO/i9Gq.3wXf2/z9cK',
-    'Juan Pedro Hernandez (Dueño / Owner)',
-    'OWNER',
-    TRUE
-),
-(
-    '10000000-0000-0000-0000-000000000002'::uuid,
-    '00000000-0000-0000-0000-000000000001'::uuid,
-    'vet@agrostock.com',
-    '$2a$10$wKq9f2R7/4KjC7QZ90xU1e4e11nF4W3qFp/zO/i9Gq.3wXf2/z9cK',
-    'Dra. Sofía Martínez (Veterinaria)',
-    'VET',
-    TRUE
-),
-(
-    '10000000-0000-0000-0000-000000000003'::uuid,
-    '00000000-0000-0000-0000-000000000001'::uuid,
-    'capataz@agrostock.com',
-    '$2a$10$wKq9f2R7/4KjC7QZ90xU1e4e11nF4W3qFp/zO/i9Gq.3wXf2/z9cK',
-    'Esteban Benítez (Capataz de Manga)',
-    'FOREMAN',
-    TRUE
-),
-(
-    '10000000-0000-0000-0000-000000000004'::uuid,
-    '00000000-0000-0000-0000-000000000001'::uuid,
-    'inversor@agrostock.com',
-    '$2a$10$wKq9f2R7/4KjC7QZ90xU1e4e11nF4W3qFp/zO/i9Gq.3wXf2/z9cK',
-    'Fondo Inversor AgroPampa (Auditor)',
-    'VIEWER',
-    TRUE
-)
-ON CONFLICT (email) DO NOTHING;
-
--- Precios de Referencia Base para el Tenant Don Pedro
-INSERT INTO market_prices (tenant_id, category_name, price_per_kg)
-VALUES
-    ('00000000-0000-0000-0000-000000000001'::uuid, 'Ternero', 2450.00),
-    ('00000000-0000-0000-0000-000000000001'::uuid, 'Ternera', 2350.00),
-    ('00000000-0000-0000-0000-000000000001'::uuid, 'Novillito', 2200.00),
-    ('00000000-0000-0000-0000-000000000001'::uuid, 'Novillo', 2100.00),
-    ('00000000-0000-0000-0000-000000000001'::uuid, 'Vaquillona', 2050.00),
-    ('00000000-0000-0000-0000-000000000001'::uuid, 'Vaca de Cría', 1450.00),
-    ('00000000-0000-0000-0000-000000000001'::uuid, 'Toro', 1600.00)
-ON CONFLICT (tenant_id, category_name) DO NOTHING;
+-- Para desarrollo local, crear usuarios con contraseñas fuertes vía /api/auth/register-establishment
+-- o /api/users en lugar de insertar contraseñas predefinidas en producción.
 
 COMMIT;
 

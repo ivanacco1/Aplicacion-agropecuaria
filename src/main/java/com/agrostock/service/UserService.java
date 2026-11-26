@@ -50,6 +50,7 @@ public class UserService {
     @Transactional
     public UserSummaryDto createUser(UUID tenantId, CreateUserRequest request) {
         String cleanEmail = request.email().trim().toLowerCase();
+        com.agrostock.security.PasswordPolicy.validate(request.password(), cleanEmail);
 
         // Validar si el email ya existe en el sistema
         long count = jdbcClient.sql("SELECT COUNT(*) FROM users WHERE LOWER(email) = LOWER(?)")
@@ -104,6 +105,18 @@ public class UserService {
 
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado en este establecimiento.");
+        }
+
+        // Si la cuenta quedó inactiva, revocar sus refresh tokens activos
+        Integer isActive = jdbcClient.sql("SELECT active FROM users WHERE id = ? AND tenant_id = ?")
+            .params(targetUserId.toString(), tenantId.toString())
+            .query(Integer.class)
+            .optional()
+            .orElse(0);
+        if (isActive == 0) {
+            jdbcClient.sql("UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?")
+                .params(targetUserId.toString())
+                .update();
         }
     }
 

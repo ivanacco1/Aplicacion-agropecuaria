@@ -4,7 +4,10 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
@@ -27,8 +30,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtTokenProvider jwtTokenProvider;
     private final boolean autoDevAuth;
 
+    public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, boolean autoDevAuth) {
+        this.jwtTokenProvider = jwtTokenProvider;
+        this.autoDevAuth = autoDevAuth;
+    }
+
+    @Autowired
     public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider,
-                                   @Value("${security.auto-dev-auth:false}") boolean autoDevAuth) {
+                                   @Value("${security.auto-dev-auth:false}") boolean autoDevAuth,
+                                   Environment environment) {
+        if (autoDevAuth && environment != null && environment.acceptsProfiles(Profiles.of("prod"))) {
+            throw new IllegalStateException("security.auto-dev-auth=true está estrictamente prohibido con el perfil 'prod'.");
+        }
         this.jwtTokenProvider = jwtTokenProvider;
         this.autoDevAuth = autoDevAuth;
     }

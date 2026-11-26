@@ -49,6 +49,8 @@ public class AuthService {
     private final boolean seedDemoUsers;
     private final boolean allowPublicRegistration;
     private final boolean cookieSecure;
+    private final boolean trustProxyHeaders;
+    private final String datasourceUrl;
 
     @org.springframework.beans.factory.annotation.Autowired
     public AuthService(JdbcClient jdbcClient,
@@ -57,7 +59,9 @@ public class AuthService {
                        com.agrostock.security.LoginRateLimiter loginRateLimiter,
                        @Value("${security.seed-demo-users:false}") boolean seedDemoUsers,
                        @Value("${security.allow-public-registration:false}") boolean allowPublicRegistration,
-                       @Value("${security.cookie.secure:false}") boolean cookieSecure) {
+                       @Value("${security.cookie.secure:true}") boolean cookieSecure,
+                       @Value("${security.trust-proxy-headers:false}") boolean trustProxyHeaders,
+                       @Value("${spring.datasource.url:jdbc:sqlite:ganaderia.db}") String datasourceUrl) {
         this.jdbcClient = jdbcClient;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
@@ -65,16 +69,33 @@ public class AuthService {
         this.seedDemoUsers = seedDemoUsers;
         this.allowPublicRegistration = allowPublicRegistration;
         this.cookieSecure = cookieSecure;
+        this.trustProxyHeaders = trustProxyHeaders;
+        this.datasourceUrl = datasourceUrl;
     }
 
     public AuthService(JdbcClient jdbcClient,
                        PasswordEncoder passwordEncoder,
-                       JwtTokenProvider jwtTokenProvider) {
-        this(jdbcClient, passwordEncoder, jwtTokenProvider, new com.agrostock.security.LoginRateLimiter(), true, true, false);
+                       JwtTokenProvider jwtTokenProvider,
+                       com.agrostock.security.LoginRateLimiter loginRateLimiter,
+                       boolean seedDemoUsers,
+                       boolean allowPublicRegistration,
+                       boolean cookieSecure) {
+        this(jdbcClient, passwordEncoder, jwtTokenProvider, loginRateLimiter,
+                seedDemoUsers, allowPublicRegistration, cookieSecure, false, "jdbc:sqlite:ganaderia.db");
+    }
+
+    AuthService(JdbcClient jdbcClient,
+                PasswordEncoder passwordEncoder,
+                JwtTokenProvider jwtTokenProvider) {
+        this(jdbcClient, passwordEncoder, jwtTokenProvider, new com.agrostock.security.LoginRateLimiter(),
+                true, true, false, false, "jdbc:sqlite:ganaderia.db");
     }
 
     @PostConstruct
     public void initSchemaAndSeedUsers() {
+        if (datasourceUrl == null || !datasourceUrl.toLowerCase().startsWith("jdbc:sqlite:")) {
+            return;
+        }
         try {
             // 1. Crear tablas de Tenants y Usuarios si no existen
             jdbcClient.sql("""
@@ -181,27 +202,33 @@ public class AuthService {
                     org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
             if (attrs instanceof org.springframework.web.context.request.ServletRequestAttributes servletAttrs) {
                 HttpServletRequest req = servletAttrs.getRequest();
-                String ip = req.getHeader("CF-Connecting-IP");
-                if (ip == null || ip.isBlank()) {
-                    ip = req.getHeader("X-Forwarded-For");
-                    if (ip != null && !ip.isBlank() && ip.contains(",")) {
-                        ip = ip.split(",")[0].trim();
+                if (trustProxyHeaders) {
+                    String ip = req.getHeader("CF-Connecting-IP");
+                    if (ip == null || ip.isBlank()) {
+                        ip = req.getHeader("X-Forwarded-For");
+                        if (ip != null && !ip.isBlank() && ip.contains(",")) {
+                            ip = ip.split(",")[0].trim();
+                        }
+                    }
+                    if (ip != null && !ip.isBlank()) {
+                        return ip.trim();
                     }
                 }
-                if (ip == null || ip.isBlank()) {
-                    ip = req.getRemoteAddr();
-                }
-                return ip;
+                return req.getRemoteAddr();
             }
         } catch (Exception ignored) {}
         return null;
     }
 
     public AuthResponse login(LoginRequest request, String clientIp, HttpServletResponse response) {
-        String rateLimitKey = (clientIp != null && !clientIp.isBlank()) ? clientIp : request.email().trim();
+        String emailKey = "acct:" + request.email().trim().toLowerCase();
+        String ipKey = (clientIp != null && !clientIp.isBlank()) ? "ip:" + clientIp.trim() : null;
 
-        if (loginRateLimiter.isBlocked(rateLimitKey)) {
-            long remaining = loginRateLimiter.getRemainingLockoutSeconds(rateLimitKey);
+        if (loginRateLimiter.isBlocked(emailKey) || (ipKey != null && loginRateLimiter.isBlocked(ipKey))) {
+            long remaining = Math.max(
+                loginRateLimiter.getRemainingLockoutSeconds(emailKey),
+                ipKey != null ? loginRateLimiter.getRemainingLockoutSeconds(ipKey) : 0
+            );
             long minutes = Math.max(1, remaining / 60);
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
                 "Demasiados intentos fallidos. Acceso bloqueado temporalmente por " + minutes + " minuto(s) por seguridad.");
@@ -227,14 +254,16 @@ public class AuthService {
             .optional();
 
         if (userOptional.isEmpty()) {
-            loginRateLimiter.recordFailedAttempt(rateLimitKey);
+            loginRateLimiter.recordFailedAttempt(emailKey);
+            if (ipKey != null) loginRateLimiter.recordFailedAttempt(ipKey);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales de acceso inválidas");
         }
 
         UserDbRow user = userOptional.get();
 
         if (!passwordEncoder.matches(request.password(), user.passwordHash())) {
-            loginRateLimiter.recordFailedAttempt(rateLimitKey);
+            loginRateLimiter.recordFailedAttempt(emailKey);
+            if (ipKey != null) loginRateLimiter.recordFailedAttempt(ipKey);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales de acceso inválidas");
         }
 
@@ -243,7 +272,8 @@ public class AuthService {
         }
 
         // Login exitoso: reiniciar contador de intentos fallidos
-        loginRateLimiter.recordSuccess(rateLimitKey);
+        loginRateLimiter.recordSuccess(emailKey);
+        if (ipKey != null) loginRateLimiter.recordSuccess(ipKey);
 
         UUID userId = UUID.fromString(user.id());
         UUID tenantId = UUID.fromString(user.tenantId());
@@ -279,23 +309,61 @@ public class AuthService {
         );
     }
 
+    private record RefreshTokenRow(String userId, String expiresAt, int revoked) {}
+
     public AuthResponse refreshToken(HttpServletRequest request, HttpServletResponse response) {
+        String clientIp = resolveRequestClientIp();
+        if (clientIp != null && !clientIp.isBlank() && loginRateLimiter.isBlocked("refresh:" + clientIp)) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                "Demasiados intentos de renovación de sesión. Intenta más tarde.");
+        }
+
         String refreshToken = extractCookie(request, REFRESH_TOKEN_COOKIE_NAME);
         if (refreshToken == null
                 || !jwtTokenProvider.validateToken(refreshToken)
                 || !jwtTokenProvider.isRefreshToken(refreshToken)) {
+            if (clientIp != null && !clientIp.isBlank()) {
+                loginRateLimiter.recordFailedAttempt("refresh:" + clientIp);
+            }
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh Token ausente, inválido o expirado");
         }
 
         String tokenHash = hashToken(refreshToken);
-        Integer activeTokenCount = jdbcClient.sql(
-                "SELECT COUNT(*) FROM refresh_tokens WHERE token_hash = ? AND revoked = 0")
+        var tokenRowOpt = jdbcClient.sql(
+                "SELECT user_id, expires_at, revoked FROM refresh_tokens WHERE token_hash = ?")
             .params(tokenHash)
-            .query(Integer.class)
-            .single();
+            .query((rs, rowNum) -> new RefreshTokenRow(
+                rs.getString("user_id"),
+                rs.getString("expires_at"),
+                rs.getInt("revoked")
+            ))
+            .optional();
 
-        if (activeTokenCount == null || activeTokenCount == 0) {
+        if (tokenRowOpt.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh Token revocado o no reconocido");
+        }
+
+        RefreshTokenRow tokenRow = tokenRowOpt.get();
+        if (tokenRow.revoked() != 0) {
+            // Detección de reuso: revocar todas las sesiones del usuario comprometido
+            log.warn("Posible reuso de Refresh Token revocado para user_id={}. Revocando todas las sesiones.", tokenRow.userId());
+            jdbcClient.sql("UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?")
+                .params(tokenRow.userId())
+                .update();
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh Token revocado; sesiones cerradas por seguridad");
+        }
+
+        try {
+            if (Instant.parse(tokenRow.expiresAt()).isBefore(Instant.now())) {
+                jdbcClient.sql("UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?")
+                    .params(tokenHash)
+                    .update();
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh Token expirado");
+            }
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception ignored) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh Token con fecha inválida");
         }
 
         UUID userId = jwtTokenProvider.getUserId(refreshToken);
@@ -388,6 +456,7 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                 "El registro público de establecimientos está deshabilitado en esta instancia.");
         }
+        com.agrostock.security.PasswordPolicy.validate(request.password(), request.email());
         // Validar si el email ya existe en la plataforma
         long existingUser = jdbcClient.sql("SELECT COUNT(*) FROM users WHERE LOWER(email) = LOWER(?)")
             .params(request.email().trim())
@@ -485,11 +554,12 @@ public class AuthService {
     }
 
     private void addRefreshTokenCookie(HttpServletResponse response, String token) {
+        long maxAgeSeconds = Math.max(1L, jwtTokenProvider.getRefreshTokenValidityMs() / 1000);
         ResponseCookie cookie = ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, token)
             .httpOnly(true)
             .secure(cookieSecure)
             .path("/api/auth")
-            .maxAge(30L * 24 * 60 * 60) // 30 días
+            .maxAge(maxAgeSeconds)
             .sameSite("Lax")
             .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());

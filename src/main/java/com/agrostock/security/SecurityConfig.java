@@ -3,6 +3,7 @@ package com.agrostock.security;
 import com.agrostock.config.IdempotencyFilter;
 import com.agrostock.tenant.TenantFilter;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,6 +18,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
@@ -24,7 +26,11 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Configuración central de Seguridad Empresarial para AgroStock SaaS.
@@ -39,18 +45,27 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final TenantFilter tenantFilter;
     private final IdempotencyFilter idempotencyFilter;
+    private final String corsAllowedOrigins;
+    private final boolean autoDevAuth;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                           TenantFilter tenantFilter,
-                          IdempotencyFilter idempotencyFilter) {
+                          IdempotencyFilter idempotencyFilter,
+                          @Value("${cors.allowed-origins:http://localhost:*,http://127.0.0.1:*}") String corsAllowedOrigins,
+                          @Value("${security.auto-dev-auth:false}") boolean autoDevAuth) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.tenantFilter = tenantFilter;
         this.idempotencyFilter = idempotencyFilter;
+        this.corsAllowedOrigins = corsAllowedOrigins;
+        this.autoDevAuth = autoDevAuth;
     }
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        BCryptPasswordEncoder defaultEncoder = new BCryptPasswordEncoder(12);
+        DelegatingPasswordEncoder delegating = new DelegatingPasswordEncoder("bcrypt", Map.of("bcrypt", defaultEncoder));
+        delegating.setDefaultPasswordEncoderForMatches(defaultEncoder);
+        return delegating;
     }
 
     @Bean
@@ -67,7 +82,11 @@ public class SecurityConfig {
             .headers(headers -> headers
                 .frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
                 .contentTypeOptions(Customizer.withDefaults())
-                .xssProtection(Customizer.withDefaults())
+                .xssProtection(HeadersConfigurer.XXssConfig::disable)
+                .httpStrictTransportSecurity(hsts -> hsts
+                    .includeSubDomains(true)
+                    .maxAgeInSeconds(31536000)
+                )
                 .contentSecurityPolicy(csp -> csp.policyDirectives(
                     "default-src 'self'; " +
                     "script-src 'self' 'unsafe-inline'; " +
@@ -75,6 +94,7 @@ public class SecurityConfig {
                     "img-src 'self' data: blob:; " +
                     "font-src 'self' data:; " +
                     "connect-src 'self'; " +
+                    "form-action 'self'; " +
                     "object-src 'none'; " +
                     "base-uri 'self'; " +
                     "frame-ancestors 'none'"
@@ -87,6 +107,7 @@ public class SecurityConfig {
                 // 2. Endpoints públicos de autenticación y estado del sistema
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                .requestMatchers("/actuator/metrics", "/actuator/metrics/**").hasRole("OWNER")
 
                 // 3. RBAC - OWNER: Gestión total, finanzas, valoración, usuarios, márgenes, facturación, backup
                 .requestMatchers("/api/economics/**").hasRole("OWNER")
@@ -149,6 +170,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/history/**").hasAnyRole("OWNER", "VET", "FOREMAN", "VIEWER")
                 .requestMatchers(HttpMethod.GET, "/api/animals/**").hasAnyRole("OWNER", "VET", "FOREMAN", "VIEWER")
 
+                // Bloqueo por defecto de cualquier otro GET bajo /api/** no declarado explícitamente
+                .requestMatchers(HttpMethod.GET, "/api/**").denyAll()
+
                 // Cualquier otro endpoint requiere usuario autenticado
                 .anyRequest().authenticated()
             )
@@ -157,14 +181,14 @@ public class SecurityConfig {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                     response.setContentType("application/json;charset=UTF-8");
                     response.getWriter().write(
-                        "{\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Sesión no iniciada o expirada. Inicia sesión nuevamente.\"}"
+                        "{\"timestamp\":\"" + Instant.now() + "\",\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Sesión no iniciada o expirada. Inicia sesión nuevamente.\"}"
                     );
                 })
                 .accessDeniedHandler((request, response, accessDeniedException) -> {
                     response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                     response.setContentType("application/json;charset=UTF-8");
                     response.getWriter().write(
-                        "{\"status\":403,\"error\":\"Forbidden\",\"message\":\"No tienes permisos suficientes para realizar esta operación con tu rol actual.\"}"
+                        "{\"timestamp\":\"" + Instant.now() + "\",\"status\":403,\"error\":\"Forbidden\",\"message\":\"No tienes permisos suficientes para realizar esta operación con tu rol actual.\"}"
                     );
                 })
             )
@@ -178,13 +202,19 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of(
-            "http://localhost:*",
-            "http://127.0.0.1:*",
-            "https://*.trycloudflare.com"
-        ));
+        List<String> origins = Arrays.stream(corsAllowedOrigins.split(","))
+            .map(String::trim)
+            .filter(s -> !s.isEmpty())
+            .toList();
+        configuration.setAllowedOriginPatterns(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Tenant-ID", "X-Idempotency-Key", "X-Dev-Role", "Accept", "Origin", "X-Requested-With"));
+        List<String> allowedHeaders = new ArrayList<>(List.of(
+            "Authorization", "Content-Type", "X-Tenant-ID", "X-Idempotency-Key", "Accept", "Origin", "X-Requested-With"
+        ));
+        if (autoDevAuth) {
+            allowedHeaders.add("X-Dev-Role");
+        }
+        configuration.setAllowedHeaders(allowedHeaders);
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

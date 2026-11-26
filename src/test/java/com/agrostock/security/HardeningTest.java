@@ -17,10 +17,19 @@ import static org.junit.jupiter.api.Assertions.*;
 class HardeningTest {
 
     @Test
-    @DisplayName("JwtTokenProvider debe fallar si JWT_SECRET está vacío o es menor a 32 bytes")
+    @DisplayName("JwtTokenProvider debe fallar si JWT_SECRET está vacío, es menor a 32 bytes o tiene baja entropía")
     void testJwtSecretValidation() {
         assertThrows(IllegalStateException.class, () -> new JwtTokenProvider("", 900000, 2592000000L));
         assertThrows(IllegalStateException.class, () -> new JwtTokenProvider("short-secret", 900000, 2592000000L));
+        assertThrows(IllegalStateException.class, () -> new JwtTokenProvider("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 900000, 2592000000L));
+    }
+
+    @Test
+    @DisplayName("PasswordPolicy debe rechazar contraseñas comunes o que contengan el email")
+    void testPasswordPolicy() {
+        assertThrows(ResponseStatusException.class, () -> PasswordPolicy.validate("password123", "user@agrostock.com"));
+        assertThrows(ResponseStatusException.class, () -> PasswordPolicy.validate("MycarlosPass1!", "carlos@agrostock.com"));
+        assertDoesNotThrow(() -> PasswordPolicy.validate("GanaderiaFuerte#2026", "carlos@agrostock.com"));
     }
 
     @Test

@@ -1,22 +1,50 @@
 version: '3.8'
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: agrostock_postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-agrostock_db}
+      - POSTGRES_USER=${SPRING_DATASOURCE_USERNAME:?SPRING_DATASOURCE_USERNAME es obligatorio}
+      - POSTGRES_PASSWORD=${SPRING_DATASOURCE_PASSWORD:?SPRING_DATASOURCE_PASSWORD es obligatorio}
+    volumes:
+      - agrostock_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SPRING_DATASOURCE_USERNAME} -d ${POSTGRES_DB:-agrostock_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   agrostock-app:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: agrostock_server
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "${PORT:-8000}:8000"
     environment:
       - PORT=8000
       - SPRING_PROFILES_ACTIVE=prod
-      - SPRING_DATASOURCE_URL=jdbc:sqlite:/app/data/ganaderia.db
-      - SPRING_DATASOURCE_DRIVER=org.sqlite.JDBC
-    volumes:
-      # Persistencia de la base de datos fuera del contenedor
-      - agrostock_data:/app/data
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${POSTGRES_DB:-agrostock_db}?sslmode=disable
+      - SPRING_DATASOURCE_DRIVER=org.postgresql.Driver
+      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME:?SPRING_DATASOURCE_USERNAME es obligatorio}
+      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD:?SPRING_DATASOURCE_PASSWORD es obligatorio}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET es obligatorio}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8000/actuator/health"]
       interval: 30s
@@ -25,5 +53,5 @@ services:
       start_period: 20s
 
 volumes:
-  agrostock_data:
+  agrostock_pgdata:
     driver: local
