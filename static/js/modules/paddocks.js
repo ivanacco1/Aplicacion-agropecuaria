@@ -106,8 +106,8 @@ export function setPaddockViewMode(mode) {
   const gisEl = document.getElementById('paddocksGisView');
   const gridEl = document.getElementById('paddocksGrid');
 
-  const activeCls = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-white dark:bg-slate-700 text-emerald-950 dark:text-emerald-300 shadow-sm';
-  const inactiveCls = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-950';
+  const activeCls = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 bg-white dark:bg-slate-700 text-emerald-950 dark:text-emerald-300 shadow-sm dark:border dark:border-emerald-500/40';
+  const inactiveCls = 'px-3 py-1.5 rounded-lg text-xs font-black transition flex items-center space-x-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white';
 
   if (mapBtn) mapBtn.className = mode === 'map' ? activeCls : inactiveCls;
   if (gisBtn) gisBtn.className = mode === 'gis' ? activeCls : inactiveCls;
@@ -163,11 +163,11 @@ export function renderPaddockCroquis(paddocks) {
           <div class="flex justify-between items-start gap-2 mb-2">
             <div>
               <div class="flex items-center space-x-1.5">
-                <span class="croquis-tranquera">🚪 TRANQUERA</span>
-                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">División</span>
+                <span class="croquis-tranquera text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-300/60 dark:border-amber-500/30">🚪 TRANQUERA</span>
+                <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">División</span>
               </div>
-              <h4 class="font-black text-slate-900 text-base sm:text-lg leading-tight mt-0.5">${escapeHtml(p.name)}</h4>
-              <span class="text-xs font-bold text-slate-600">${p.hectares} ha</span>
+              <h4 class="font-black text-slate-900 dark:text-white text-base sm:text-lg leading-tight mt-0.5">${escapeHtml(p.name)}</h4>
+              <span class="text-xs font-bold text-slate-600 dark:text-slate-300">${p.hectares} ha</span>
             </div>
             
             <span class="text-xs px-2.5 py-1 rounded ${statusPillClass} shadow-xs whitespace-nowrap">
@@ -175,45 +175,45 @@ export function renderPaddockCroquis(paddocks) {
             </span>
           </div>
 
-          <div class="bg-white/75 backdrop-blur-xs p-2 rounded-md border border-black/5 space-y-1 mb-3 text-xs">
-            <div class="flex items-center space-x-1.5 text-slate-700 font-semibold truncate" title="${escapeHtml(p.forage_type || 'Pastura natural')}">
+          <div class="bg-white/75 dark:bg-slate-900/75 backdrop-blur-xs p-2 rounded-md border border-black/5 dark:border-slate-700/70 space-y-1 mb-3 text-xs">
+            <div class="flex items-center space-x-1.5 text-slate-700 dark:text-slate-200 font-semibold truncate" title="${escapeHtml(p.forage_type || 'Pastura natural')}">
               <span>🌾</span>
               <span class="truncate">${escapeHtml(p.forage_type || 'Pastura Natural')}</span>
             </div>
-            <div class="flex items-center space-x-1.5 text-sky-800 font-bold truncate" title="${escapeHtml(p.water_source || 'Aguada')}">
+            <div class="flex items-center space-x-1.5 text-sky-800 dark:text-sky-300 font-bold truncate" title="${escapeHtml(p.water_source || 'Aguada')}">
               <span>💧</span>
               <span class="truncate">${escapeHtml(p.water_source || 'Bebedero')}</span>
             </div>
           </div>
         </div>
 
-        <div class="border-t-2 border-black/5 pt-3">
+        <div class="border-t-2 border-black/5 dark:border-slate-700/60 pt-3">
           ${isOccupied ? `
-            <div class="bg-white/90 p-2.5 rounded-md border border-emerald-400/30 mb-2.5 shadow-xs">
+            <div class="bg-white/90 dark:bg-slate-900/85 p-2.5 rounded-md border border-emerald-400/30 dark:border-emerald-500/30 mb-2.5 shadow-xs">
               <div class="flex items-center justify-between text-xs">
-                <span class="font-black text-slate-800 truncate">${escapeHtml(p.batch_name || 'Rodeo General')}</span>
-                <span class="text-[11px] font-bold text-slate-500">${escapeHtml(p.category_name || '')}</span>
+                <span class="font-black text-slate-800 dark:text-slate-100 truncate">${escapeHtml(p.batch_name || 'Rodeo General')}</span>
+                <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400">${escapeHtml(p.category_name || '')}</span>
               </div>
               <div class="flex justify-between items-baseline mt-1">
-                <span class="text-2xl font-black text-slate-900">${p.total_heads} <span class="text-xs font-bold text-slate-500">cabezas</span></span>
-                <span class="text-xs font-black ${p.stocking_rate > 1.25 ? 'text-rose-800' : 'text-slate-800'}">
+                <span class="text-2xl font-black text-slate-900 dark:text-white">${p.total_heads} <span class="text-xs font-bold text-slate-500 dark:text-slate-400">cabezas</span></span>
+                <span class="text-xs font-black ${p.stocking_rate > 1.25 ? 'text-rose-800 dark:text-rose-400' : 'text-slate-800 dark:text-slate-200'}">
                   ${p.stocking_ev_ha ? p.stocking_ev_ha + ' EV/ha' : p.stocking_rate + ' v/ha'}
                 </span>
               </div>
-              <div class="flex items-center justify-between text-[11px] font-bold text-slate-600 mt-1.5 pt-1 border-t border-black/5">
+              <div class="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300 mt-1.5 pt-1 border-t border-black/5 dark:border-slate-700/60">
                 <span>Biomasa: ${Math.round(p.total_weight_kg || 0).toLocaleString()} kg (${p.total_ev || 0} EV)</span>
-                <span class="px-2 py-0.5 rounded text-[10px] ${p.stocking_level === 'sobrepastoreo' ? 'bg-rose-100 text-rose-800 font-black' : (p.stocking_level === 'optimo' ? 'bg-emerald-100 text-emerald-800 font-bold' : 'bg-amber-100 text-amber-800')}">${p.stocking_badge || ''}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] ${p.stocking_level === 'sobrepastoreo' ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300 font-black' : (p.stocking_level === 'optimo' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 font-bold' : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300')}">${p.stocking_badge || ''}</span>
               </div>
             </div>
           ` : `
-            <div class="bg-white/70 p-2.5 rounded-md border border-slate-200/50 mb-2.5 text-center">
-              <span class="text-xs font-bold text-slate-500 block">🌿 Potrero sin animales</span>
-              <span class="text-xs font-black text-emerald-800 block mt-0.5">${p.rotation_desc || 'En descanso'}</span>
+            <div class="bg-white/70 dark:bg-slate-900/70 p-2.5 rounded-md border border-slate-200/50 dark:border-slate-700/60 mb-2.5 text-center">
+              <span class="text-xs font-bold text-slate-500 dark:text-slate-300 block">🌿 Potrero sin animales</span>
+              <span class="text-xs font-black text-emerald-800 dark:text-emerald-400 block mt-0.5">${p.rotation_desc || 'En descanso'}</span>
             </div>
           `}
 
           <button onclick="event.stopPropagation(); window.openMovePaddockFor('${p.id}')"
-                  class="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-black rounded-xl shadow transition active:scale-95 flex items-center justify-center space-x-1.5">
+                  class="w-full py-2 bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 dark:border dark:border-slate-600 text-white text-xs font-black rounded-xl shadow transition active:scale-95 flex items-center justify-center space-x-1.5">
             <span>🔄</span>
             <span>${isOccupied ? 'Mudar / Rotar Hacienda' : 'Ingresar Hacienda Aquí'}</span>
           </button>
@@ -224,19 +224,19 @@ export function renderPaddockCroquis(paddocks) {
 
   container.innerHTML = `
     <div class="croquis-blueprint p-4 sm:p-6 shadow-inner">
-      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4 pb-3 border-b-2 border-slate-300">
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4 pb-3 border-b-2 border-slate-300 dark:border-slate-700">
         <div class="flex items-center space-x-3">
-          <div class="bg-slate-900 text-amber-300 p-2 rounded-md text-xl font-black shadow">
+          <div class="bg-slate-900 dark:bg-slate-800 dark:border dark:border-slate-700 text-amber-300 p-2 rounded-md text-xl font-black shadow">
             🗺️
           </div>
           <div>
-            <h3 class="text-base sm:text-lg font-black text-slate-900">Plano General de Potreros • Estancia Santa María</h3>
-            <p class="text-xs text-slate-600 font-medium">Croquis esquemático 2D con aguadas, tipos de pastura y alambrados perimetrales</p>
+            <h3 class="text-base sm:text-lg font-black text-slate-900 dark:text-white">Plano General de Potreros • Estancia Santa María</h3>
+            <p class="text-xs text-slate-600 dark:text-slate-400 font-medium">Croquis esquemático 2D con aguadas, tipos de pastura y alambrados perimetrales</p>
           </div>
         </div>
-        <div class="flex items-center space-x-2 text-xs font-bold bg-white/90 px-3 py-1.5 rounded-xl border border-slate-300 shadow-xs">
+        <div class="flex items-center space-x-2 text-xs font-bold bg-white/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-600 shadow-xs">
           <span>🧭 Orientación:</span>
-          <span class="text-slate-900 font-black">Norte ⬆️</span>
+          <span class="text-slate-900 dark:text-white font-black">Norte ⬆️</span>
         </div>
       </div>
 
@@ -492,6 +492,8 @@ export function executeCalendarTask(targetTab, targetId, category, switchTabCall
       switchTabCallback('tratamientos');
     } else if (targetTab === 'guias') {
       switchTabCallback('guias');
+    } else if (targetTab) {
+      switchTabCallback(targetTab);
     }
   }
 }

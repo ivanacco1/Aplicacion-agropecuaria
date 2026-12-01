@@ -34,7 +34,6 @@ class LivestockServiceTest {
         jdbcClient.sql("""
             CREATE TABLE paddocks (
                 id TEXT PRIMARY KEY,
-                establishment_id TEXT,
                 name TEXT NOT NULL,
                 hectares REAL NOT NULL,
                 status TEXT DEFAULT 'activo',
@@ -78,7 +77,7 @@ class LivestockServiceTest {
             )
         """).update();
 
-        jdbcClient.sql("CREATE TABLE warehouses (id TEXT PRIMARY KEY, establishment_id TEXT, name TEXT, location TEXT, warehouse_type TEXT)").update();
+        jdbcClient.sql("CREATE TABLE warehouses (id TEXT PRIMARY KEY, name TEXT, location TEXT, warehouse_type TEXT)").update();
         jdbcClient.sql("CREATE TABLE dispatch_notes (id TEXT PRIMARY KEY, batch_id TEXT)").update();
         jdbcClient.sql("CREATE TABLE individual_animals (id TEXT PRIMARY KEY, batch_id TEXT)").update();
         jdbcClient.sql("CREATE TABLE health_events (id TEXT PRIMARY KEY, batch_id TEXT)").update();
@@ -237,7 +236,7 @@ class LivestockServiceTest {
     @Test
     @DisplayName("Debe crear un potrero exitosamente")
     void testCreatePaddock() {
-        PaddockCreate pDto = new PaddockCreate("est-1", "Potrero Alfalfa", 75.5);
+        PaddockCreate pDto = new PaddockCreate("Potrero Alfalfa", 75.5);
         Map<String, Object> result = livestockService.createPaddock(pDto);
 
         assertNotNull(result);

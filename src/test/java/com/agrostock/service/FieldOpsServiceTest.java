@@ -30,10 +30,9 @@ class FieldOpsServiceTest {
         dataSource = new SingleConnectionDataSource("jdbc:sqlite::memory:", true);
         jdbcClient = JdbcClient.create(dataSource);
 
-        jdbcClient.sql("CREATE TABLE establishments (id TEXT PRIMARY KEY, name TEXT)").update();
         jdbcClient.sql("""
             CREATE TABLE paddocks (
-                id TEXT PRIMARY KEY, establishment_id TEXT, name TEXT NOT NULL, hectares REAL NOT NULL,
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, hectares REAL NOT NULL,
                 status TEXT DEFAULT 'en_uso', forage_type TEXT DEFAULT 'campo_natural',
                 estimated_biomass_kg_dm_ha REAL DEFAULT 1800.0, min_residual_kg_dm_ha REAL DEFAULT 800.0,
                 max_grazing_days INTEGER, min_rest_days INTEGER, last_forage_assessment_date TEXT,
@@ -47,7 +46,7 @@ class FieldOpsServiceTest {
         jdbcClient.sql("CREATE TABLE animal_events (id TEXT PRIMARY KEY, animal_id TEXT, event_type TEXT, event_date TEXT, weight_kg REAL, created_at TEXT)").update();
         jdbcClient.sql("""
             CREATE TABLE rainfall_records (
-                id TEXT PRIMARY KEY, establishment_id TEXT, paddock_id TEXT, record_date TEXT NOT NULL,
+                id TEXT PRIMARY KEY, paddock_id TEXT, record_date TEXT NOT NULL,
                 millimeters REAL NOT NULL, operator_name TEXT, notes TEXT,
                 created_at TEXT DEFAULT (datetime('now', 'localtime'))
             )
@@ -83,9 +82,9 @@ class FieldOpsServiceTest {
                 .param(today.minusDays(25).toString()).update();
 
         // Lluvia escasa en últimos 30 días (10 mm < 20 mm umbral sequía)
-        fieldOpsService.createRainfall(new RainfallRecordCreate(null, "p1", today.minusDays(10).toString(), 10.0, "Capataz", "Llovizna"));
+        fieldOpsService.createRainfall(new RainfallRecordCreate("p1", today.minusDays(10).toString(), 10.0, "Capataz", "Llovizna"));
         // Lluvia anterior fuera de ventana de 30 días
-        fieldOpsService.createRainfall(new RainfallRecordCreate(null, "p1", today.minusDays(45).toString(), 50.0, "Capataz", "Lluvia previa"));
+        fieldOpsService.createRainfall(new RainfallRecordCreate("p1", today.minusDays(45).toString(), 50.0, "Capataz", "Lluvia previa"));
 
         Map<String, Object> rainSummary = fieldOpsService.getRainfallSummary();
         assertEquals(10.0, ((Number) rainSummary.get("last_30d_mm")).doubleValue(), 0.1);

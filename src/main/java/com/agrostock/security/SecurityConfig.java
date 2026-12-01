@@ -1,7 +1,6 @@
 package com.agrostock.security;
 
 import com.agrostock.config.IdempotencyFilter;
-import com.agrostock.tenant.TenantFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -43,18 +42,15 @@ import java.util.Map;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    private final TenantFilter tenantFilter;
     private final IdempotencyFilter idempotencyFilter;
     private final String corsAllowedOrigins;
     private final boolean autoDevAuth;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
-                          TenantFilter tenantFilter,
                           IdempotencyFilter idempotencyFilter,
                           @Value("${cors.allowed-origins:http://localhost:*,http://127.0.0.1:*}") String corsAllowedOrigins,
                           @Value("${security.auto-dev-auth:false}") boolean autoDevAuth) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
-        this.tenantFilter = tenantFilter;
         this.idempotencyFilter = idempotencyFilter;
         this.corsAllowedOrigins = corsAllowedOrigins;
         this.autoDevAuth = autoDevAuth;
@@ -111,7 +107,6 @@ public class SecurityConfig {
 
                 // 3. RBAC - OWNER: Gestión total, finanzas, valoración, usuarios, márgenes, facturación, backup
                 .requestMatchers("/api/economics/**").hasRole("OWNER")
-                .requestMatchers("/api/tenants/**").hasRole("OWNER")
                 .requestMatchers("/api/users/**").hasRole("OWNER")
                 .requestMatchers("/api/billing/**").hasRole("OWNER")
                 .requestMatchers("/api/backup/**").hasRole("OWNER")
@@ -193,8 +188,7 @@ public class SecurityConfig {
                 })
             )
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-            .addFilterAfter(tenantFilter, JwtAuthenticationFilter.class)
-            .addFilterAfter(idempotencyFilter, TenantFilter.class);
+            .addFilterAfter(idempotencyFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }
@@ -209,7 +203,7 @@ public class SecurityConfig {
         configuration.setAllowedOriginPatterns(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         List<String> allowedHeaders = new ArrayList<>(List.of(
-            "Authorization", "Content-Type", "X-Tenant-ID", "X-Idempotency-Key", "Accept", "Origin", "X-Requested-With"
+            "Authorization", "Content-Type", "X-Idempotency-Key", "Accept", "Origin", "X-Requested-With"
         ));
         if (autoDevAuth) {
             allowedHeaders.add("X-Dev-Role");
@@ -225,13 +219,6 @@ public class SecurityConfig {
     @Bean
     public FilterRegistrationBean<JwtAuthenticationFilter> disableJwtFilterAutoReg(JwtAuthenticationFilter filter) {
         FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>(filter);
-        registration.setEnabled(false);
-        return registration;
-    }
-
-    @Bean
-    public FilterRegistrationBean<TenantFilter> disableTenantFilterAutoReg(TenantFilter filter) {
-        FilterRegistrationBean<TenantFilter> registration = new FilterRegistrationBean<>(filter);
         registration.setEnabled(false);
         return registration;
     }

@@ -651,14 +651,6 @@ public class LivestockService {
     }
 
     public Map<String, Object> createPaddock(PaddockCreate p) {
-        String estId = p.establishment_id();
-        if (estId == null) {
-            Optional<String> firstEst = jdbcClient.sql("SELECT id FROM establishments LIMIT 1")
-                    .query(String.class)
-                    .optional();
-            estId = firstEst.orElseGet(() -> UUID.randomUUID().toString());
-        }
-
         String newId = UUID.randomUUID().toString();
         String forageType = (p.forage_type() != null && !p.forage_type().isBlank()) ? p.forage_type().trim().toLowerCase() : "campo_natural";
         double biomass = p.estimated_biomass_kg_dm_ha() != null ? p.estimated_biomass_kg_dm_ha() : 1800.0;
@@ -667,15 +659,15 @@ public class LivestockService {
         try {
             jdbcClient.sql("""
                 INSERT INTO paddocks (
-                    id, establishment_id, name, hectares, forage_type,
+                    id, name, hectares, forage_type,
                     estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha, max_grazing_days, min_rest_days,
                     last_forage_assessment_date
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, date('now', 'localtime'))
-            """).params(newId, estId, p.name(), p.hectares(), forageType, biomass, minResidual, p.max_grazing_days(), p.min_rest_days())
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, date('now', 'localtime'))
+            """).params(newId, p.name(), p.hectares(), forageType, biomass, minResidual, p.max_grazing_days(), p.min_rest_days())
                 .update();
         } catch (Exception ex) {
-            jdbcClient.sql("INSERT INTO paddocks (id, establishment_id, name, hectares) VALUES (?, ?, ?, ?)")
-                    .params(newId, estId, p.name(), p.hectares())
+            jdbcClient.sql("INSERT INTO paddocks (id, name, hectares) VALUES (?, ?, ?)")
+                    .params(newId, p.name(), p.hectares())
                     .update();
         }
 

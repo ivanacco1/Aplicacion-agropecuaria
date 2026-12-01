@@ -37,13 +37,11 @@ async function tryRefreshAccessToken() {
  */
 export async function request(endpoint, options = {}, _retried = false) {
   const activeRole = localStorage.getItem('agrostock_active_role') || 'OWNER';
-  const activeTenant = localStorage.getItem('agrostock_active_tenant') || '00000000-0000-0000-0000-000000000001';
   const activeToken = localStorage.getItem('agrostock_token');
 
   const defaultHeaders = {
     'Accept': 'application/json',
-    'X-Dev-Role': activeRole,
-    'X-Tenant-ID': activeTenant
+    'X-Dev-Role': activeRole
   };
 
   if (activeToken) {

@@ -1,7 +1,5 @@
 package com.agrostock.config;
 
-import com.agrostock.tenant.TenantAwareDataSource;
-import com.agrostock.tenant.TenantDatabaseInterceptor;
 import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +34,7 @@ public class DatabaseConfig {
     private int maxPoolSize;
 
     @Bean
-    public DataSource dataSource(TenantDatabaseInterceptor tenantDatabaseInterceptor) {
+    public DataSource dataSource() {
         HikariDataSource hikari = new HikariDataSource();
         hikari.setDriverClassName(driverClassName);
         hikari.setJdbcUrl(datasourceUrl);
@@ -52,8 +50,7 @@ public class DatabaseConfig {
             hikari.setConnectionInitSql("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
         }
 
-        // Proxy Multi-Tenant: aplica set_config('app.current_tenant_id', ?, true) en PostgreSQL
-        return new TenantAwareDataSource(hikari, tenantDatabaseInterceptor);
+        return hikari;
     }
 
     @Bean
@@ -72,19 +69,8 @@ public class DatabaseConfig {
 
             // Tablas troncales del dominio ganadero (garantiza arranque en clon limpio sin ganaderia.db)
             client.sql("""
-                CREATE TABLE IF NOT EXISTS establishments (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    location TEXT,
-                    total_hectares REAL,
-                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
-                );
-            """).update();
-
-            client.sql("""
                 CREATE TABLE IF NOT EXISTS paddocks (
                     id TEXT PRIMARY KEY,
-                    establishment_id TEXT NOT NULL REFERENCES establishments(id) ON DELETE CASCADE,
                     name TEXT NOT NULL,
                     hectares REAL NOT NULL,
                     status TEXT DEFAULT 'en_uso',
@@ -102,7 +88,6 @@ public class DatabaseConfig {
             client.sql("""
                 CREATE TABLE IF NOT EXISTS warehouses (
                     id TEXT PRIMARY KEY,
-                    establishment_id TEXT NOT NULL REFERENCES establishments(id) ON DELETE CASCADE,
                     name TEXT NOT NULL,
                     created_at TEXT DEFAULT (datetime('now', 'localtime'))
                 );
@@ -409,7 +394,6 @@ public class DatabaseConfig {
             client.sql("""
                 CREATE TABLE IF NOT EXISTS fixed_operating_costs (
                     id TEXT PRIMARY KEY,
-                    establishment_id TEXT REFERENCES establishments(id) ON DELETE SET NULL,
                     cost_category TEXT NOT NULL,
                     description TEXT NOT NULL,
                     amount REAL NOT NULL CHECK (amount > 0),
@@ -422,7 +406,6 @@ public class DatabaseConfig {
             client.sql("""
                 CREATE TABLE IF NOT EXISTS rainfall_records (
                     id TEXT PRIMARY KEY,
-                    establishment_id TEXT REFERENCES establishments(id) ON DELETE SET NULL,
                     paddock_id TEXT REFERENCES paddocks(id) ON DELETE SET NULL,
                     record_date TEXT NOT NULL,
                     millimeters REAL NOT NULL CHECK (millimeters >= 0),
@@ -530,8 +513,8 @@ public class DatabaseConfig {
 
             // Sembrar datos operativos iniciales si la base de datos SQLite está vacía (clon limpio)
             try {
-                long estCount = client.sql("SELECT COUNT(*) FROM establishments").query(Long.class).single();
-                if (estCount == 0) {
+                long paddockCount = client.sql("SELECT COUNT(*) FROM paddocks").query(Long.class).single();
+                if (paddockCount == 0) {
                     seedInitialLivestockData(client);
                 }
             } catch (Exception ignored) {}
@@ -551,23 +534,19 @@ public class DatabaseConfig {
     }
 
     private void seedInitialLivestockData(JdbcClient client) {
-        String estId = UUID.randomUUID().toString();
-        client.sql("INSERT INTO establishments (id, name, location, total_hectares) VALUES (?, ?, ?, ?)")
-              .params(estId, "Establecimiento Don Pedro", "Ruta Nac. 5 Km 240, Bs. As.", 1050.0).update();
-
         String p1 = UUID.randomUUID().toString();
         String p2 = UUID.randomUUID().toString();
         String p3 = UUID.randomUUID().toString();
         String p4 = UUID.randomUUID().toString();
-        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, ?, 'en_uso', 'campo_natural', 1900.0, 800.0)").params(p1, estId, "Potrero El Bajo", 350.0).update();
-        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, ?, 'en_uso', 'pastura_consociada', 2400.0, 950.0)").params(p2, estId, "Potrero El Molino", 220.0).update();
-        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, ?, 'en_uso', 'alfalfa', 2600.0, 1000.0)").params(p3, estId, "Lote Norte", 380.0).update();
-        client.sql("INSERT INTO paddocks (id, establishment_id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, ?, 'en_uso', 'diferido', 1500.0, 700.0)").params(p4, estId, "Corral de Encierre & Feedlot", 100.0).update();
+        client.sql("INSERT INTO paddocks (id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, 'en_uso', 'campo_natural', 1900.0, 800.0)").params(p1, "Potrero El Bajo", 350.0).update();
+        client.sql("INSERT INTO paddocks (id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, 'en_uso', 'pastura_consociada', 2400.0, 950.0)").params(p2, "Potrero El Molino", 220.0).update();
+        client.sql("INSERT INTO paddocks (id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, 'en_uso', 'alfalfa', 2600.0, 1000.0)").params(p3, "Lote Norte", 380.0).update();
+        client.sql("INSERT INTO paddocks (id, name, hectares, status, forage_type, estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha) VALUES (?, ?, ?, 'en_uso', 'diferido', 1500.0, 700.0)").params(p4, "Corral de Encierre & Feedlot", 100.0).update();
 
         String w1 = UUID.randomUUID().toString();
         String w2 = UUID.randomUUID().toString();
-        client.sql("INSERT INTO warehouses (id, establishment_id, name) VALUES (?, ?, ?)").params(w1, estId, "Galpón Principal de Insumos").update();
-        client.sql("INSERT INTO warehouses (id, establishment_id, name) VALUES (?, ?, ?)").params(w2, estId, "Tinglado Forrajero & Silos").update();
+        client.sql("INSERT INTO warehouses (id, name) VALUES (?, ?)").params(w1, "Galpón Principal de Insumos").update();
+        client.sql("INSERT INTO warehouses (id, name) VALUES (?, ?)").params(w2, "Tinglado Forrajero & Silos").update();
 
         String cVaca = UUID.randomUUID().toString();
         String cVaq = UUID.randomUUID().toString();

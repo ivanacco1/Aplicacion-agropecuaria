@@ -46,7 +46,6 @@ export async function initAuth(refreshDataCallback) {
       currentUser = user;
       localStorage.setItem('agrostock_user', JSON.stringify(user));
       localStorage.setItem('agrostock_active_role', user.role);
-      localStorage.setItem('agrostock_active_tenant', user.tenantId);
       updateUserNavbarUI(user);
       switchActiveRole(user.role);
     } catch (err) {
@@ -129,15 +128,12 @@ export async function handleLoginSubmit(event, refreshDataCallback) {
     const res = await api.auth.login({ email, password });
     localStorage.setItem('agrostock_token', res.accessToken);
     localStorage.setItem('agrostock_active_role', res.role);
-    localStorage.setItem('agrostock_active_tenant', res.tenantId);
 
     currentUser = {
       userId: res.userId,
-      tenantId: res.tenantId,
       email: res.email,
-      fullName: res.establishmentName ? `${res.establishmentName} (${res.role})` : res.email,
-      role: res.role,
-      establishmentName: res.establishmentName
+      fullName: res.fullName || res.email,
+      role: res.role
     };
     localStorage.setItem('agrostock_user', JSON.stringify(currentUser));
 

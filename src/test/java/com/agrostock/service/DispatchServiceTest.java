@@ -30,8 +30,7 @@ class DispatchServiceTest {
         jdbcClient = JdbcClient.create(dataSource);
 
         // Crear esquema necesario
-        jdbcClient.sql("CREATE TABLE establishments (id TEXT PRIMARY KEY, name TEXT NOT NULL)").update();
-        jdbcClient.sql("CREATE TABLE paddocks (id TEXT PRIMARY KEY, establishment_id TEXT, name TEXT NOT NULL, hectares REAL NOT NULL)").update();
+        jdbcClient.sql("CREATE TABLE paddocks (id TEXT PRIMARY KEY, name TEXT NOT NULL, hectares REAL NOT NULL)").update();
         jdbcClient.sql("CREATE TABLE livestock_categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, target_gender TEXT NOT NULL)").update();
         jdbcClient.sql("CREATE TABLE livestock_batches (id TEXT PRIMARY KEY, paddock_id TEXT, category_id TEXT, name TEXT NOT NULL, head_count INTEGER NOT NULL, average_weight_kg REAL, updated_at TEXT)").update();
         jdbcClient.sql("CREATE TABLE supplies (id TEXT PRIMARY KEY, name TEXT NOT NULL, supply_type TEXT NOT NULL, unit_of_measure TEXT NOT NULL, withdrawal_days INTEGER DEFAULT 0)").update();
@@ -161,7 +160,6 @@ class DispatchServiceTest {
     @DisplayName("Debe emitir Remito Interno (REM-) sin RENSPA hardcodeado cuando el lote está limpio")
     void testCreateDispatch_CleanBatchEmitsInternalRemito() {
         String batchId = "batch-apto";
-        jdbcClient.sql("INSERT INTO establishments (id, name) VALUES ('est-1', 'Estancia Real del Tenant')").update();
         jdbcClient.sql("INSERT INTO livestock_batches (id, name, head_count) VALUES (?, 'Lote Apto', 30)")
                 .param(batchId).update();
 
@@ -177,7 +175,7 @@ class DispatchServiceTest {
         assertTrue(number.startsWith("REM-"), "Debe emitir numeración REM- de remito interno");
 
         Map<String, Object> receipt = dispatchService.getDispatchById((String) created.get("id"));
-        assertEquals("Estancia Real del Tenant", receipt.get("establishment_name"));
+        assertEquals("Estancia (sin configurar)", receipt.get("establishment_name"));
         assertNotEquals("01.234.0.01234/00", receipt.get("renspa"));
         assertTrue(((String) receipt.get("document_type")).contains("REMITO INTERNO"));
     }

@@ -1,12 +1,10 @@
 package com.agrostock.security;
 
-import com.agrostock.dto.RegisterTenantRequest;
 import com.agrostock.service.AuthService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
-import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -33,8 +31,8 @@ class HardeningTest {
     }
 
     @Test
-    @DisplayName("AuthService no debe sembrar usuarios demo ni permitir registro público por defecto")
-    void testNoDemoSeedAndNoPublicRegistration() {
+    @DisplayName("AuthService no debe sembrar usuarios demo por defecto")
+    void testNoDemoSeedByDefault() {
         DataSource ds = new SingleConnectionDataSource("jdbc:sqlite::memory:", true);
         JdbcClient jdbcClient = JdbcClient.create(ds);
         JwtTokenProvider provider = new JwtTokenProvider(
@@ -49,19 +47,11 @@ class HardeningTest {
                 provider,
                 new LoginRateLimiter(),
                 false,
-                false,
                 false
         );
         service.initSchemaAndSeedUsers();
 
         long userCount = jdbcClient.sql("SELECT COUNT(*) FROM users").query(Long.class).single();
         assertEquals(0L, userCount);
-
-        RegisterTenantRequest req = new RegisterTenantRequest(
-                "Estancia Test", "test@estancia.com", "StrongPass2026!", "Owner", "01.000.0.00001/00"
-        );
-        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
-                () -> service.registerEstablishment(req, new MockHttpServletResponse()));
-        assertEquals(403, ex.getStatusCode().value());
     }
 }

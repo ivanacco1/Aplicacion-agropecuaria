@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Servicio para gestión administrativa de usuarios y colaboradores por establecimiento (Multi-Tenant).
+ * Servicio para gestión administrativa de usuarios y colaboradores de la estancia.
  * Restringido a usuarios con rol OWNER.
  */
 @Service
@@ -28,14 +28,12 @@ public class UserService {
         this.passwordEncoder = passwordEncoder;
     }
 
-    public List<UserSummaryDto> listUsersForTenant(UUID tenantId) {
+    public List<UserSummaryDto> listUsers() {
         return jdbcClient.sql("""
                 SELECT id, email, full_name, role, active, created_at
                 FROM users
-                WHERE tenant_id = ?
                 ORDER BY created_at DESC
             """)
-            .params(tenantId.toString())
             .query((rs, rowNum) -> new UserSummaryDto(
                 rs.getString("id"),
                 rs.getString("email"),
@@ -48,7 +46,7 @@ public class UserService {
     }
 
     @Transactional
-    public UserSummaryDto createUser(UUID tenantId, CreateUserRequest request) {
+    public UserSummaryDto createUser(CreateUserRequest request) {
         String cleanEmail = request.email().trim().toLowerCase();
         com.agrostock.security.PasswordPolicy.validate(request.password(), cleanEmail);
 
@@ -66,12 +64,11 @@ public class UserService {
         String passwordHash = passwordEncoder.encode(request.password());
 
         jdbcClient.sql("""
-                INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, active)
-                VALUES (?, ?, ?, ?, ?, ?, 1)
+                INSERT INTO users (id, email, password_hash, full_name, role, active)
+                VALUES (?, ?, ?, ?, ?, 1)
             """)
             .params(
                 newUserId.toString(),
-                tenantId.toString(),
                 cleanEmail,
                 passwordHash,
                 request.fullName().trim(),
@@ -90,7 +87,7 @@ public class UserService {
     }
 
     @Transactional
-    public void toggleUserStatus(UUID tenantId, UUID targetUserId, UserPrincipal currentPrincipal) {
+    public void toggleUserStatus(UUID targetUserId, UserPrincipal currentPrincipal) {
         if (targetUserId.equals(currentPrincipal.getUserId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Por seguridad no puedes desactivar tu propia cuenta activa de Dueño.");
         }
@@ -98,18 +95,18 @@ public class UserService {
         int updated = jdbcClient.sql("""
                 UPDATE users
                 SET active = CASE WHEN active = 1 THEN 0 ELSE 1 END
-                WHERE id = ? AND tenant_id = ?
+                WHERE id = ?
             """)
-            .params(targetUserId.toString(), tenantId.toString())
+            .params(targetUserId.toString())
             .update();
 
         if (updated == 0) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado en este establecimiento.");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado en la estancia.");
         }
 
         // Si la cuenta quedó inactiva, revocar sus refresh tokens activos
-        Integer isActive = jdbcClient.sql("SELECT active FROM users WHERE id = ? AND tenant_id = ?")
-            .params(targetUserId.toString(), tenantId.toString())
+        Integer isActive = jdbcClient.sql("SELECT active FROM users WHERE id = ?")
+            .params(targetUserId.toString())
             .query(Integer.class)
             .optional()
             .orElse(0);
@@ -121,7 +118,7 @@ public class UserService {
     }
 
     @Transactional
-    public void deleteUser(UUID tenantId, UUID targetUserId, UserPrincipal currentPrincipal) {
+    public void deleteUser(UUID targetUserId, UserPrincipal currentPrincipal) {
         if (targetUserId.equals(currentPrincipal.getUserId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Por seguridad no puedes eliminar tu propia cuenta activa de Dueño.");
         }
@@ -131,12 +128,12 @@ public class UserService {
             .params(targetUserId.toString())
             .update();
 
-        int deleted = jdbcClient.sql("DELETE FROM users WHERE id = ? AND tenant_id = ?")
-            .params(targetUserId.toString(), tenantId.toString())
+        int deleted = jdbcClient.sql("DELETE FROM users WHERE id = ?")
+            .params(targetUserId.toString())
             .update();
 
         if (deleted == 0) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado en este establecimiento.");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado en la estancia.");
         }
     }
 }

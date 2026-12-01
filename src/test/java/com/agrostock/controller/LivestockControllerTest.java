@@ -135,7 +135,7 @@ class LivestockControllerTest {
     @Test
     @DisplayName("POST /api/paddocks debe crear potrero")
     void testCreatePaddock() throws Exception {
-        PaddockCreate dto = new PaddockCreate("est-1", "Potrero Nuevo", 80.0);
+        PaddockCreate dto = new PaddockCreate("Potrero Nuevo", 80.0);
         when(livestockService.createPaddock(any())).thenReturn(Map.of("status", "success"));
 
         mockMvc.perform(post("/api/paddocks")

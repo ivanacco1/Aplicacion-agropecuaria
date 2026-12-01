@@ -1,4 +1,4 @@
-// AgroStock Ganadero - Control de Accesos Basado en Roles (RBAC) y Multi-Tenant
+// AgroStock Ganadero - Control de Accesos Basado en Roles (RBAC)
 import { showToast, hapticFeedback } from '../utils/helpers.js';
 
 export const ROLE_TABS = {
@@ -19,7 +19,6 @@ export const ROLE_TABS = {
 };
 
 export let activeUserRole = localStorage.getItem('agrostock_active_role') || 'OWNER';
-export let activeTenantId = localStorage.getItem('agrostock_active_tenant') || '00000000-0000-0000-0000-000000000001';
 
 export function getActiveRole() {
   return activeUserRole;
@@ -41,25 +40,6 @@ export function toggleRoleDropdown() {
 export function closeRoleDropdown() {
   const menu = document.getElementById('roleDropdownMenu');
   if (menu) menu.classList.add('hidden');
-}
-
-export function toggleTenantDropdown() {
-  const menu = document.getElementById('tenantDropdownMenu');
-  if (menu) menu.classList.toggle('hidden');
-}
-
-export function selectTenant(tenantId, tenantName, refreshCallback) {
-  activeTenantId = tenantId;
-  localStorage.setItem('agrostock_active_tenant', tenantId);
-  const nameEl = document.getElementById('navTenantName');
-  if (nameEl) nameEl.textContent = tenantName;
-  const menu = document.getElementById('tenantDropdownMenu');
-  if (menu) menu.classList.add('hidden');
-  hapticFeedback('success');
-  showToast(`Establecimiento activo: ${tenantName}`, 'success');
-  if (typeof refreshCallback === 'function') {
-    refreshCallback();
-  }
 }
 
 export function switchActiveRole(newRole, switchTabCallback) {
@@ -170,11 +150,6 @@ export function initRBACUI(switchTabCallback) {
     const roleMenu = document.getElementById('roleDropdownMenu');
     if (rolePill && roleMenu && !rolePill.contains(e.target) && !roleMenu.contains(e.target)) {
       roleMenu.classList.add('hidden');
-    }
-    const tenantBtn = document.getElementById('tenantDropdownBtn');
-    const tenantMenu = document.getElementById('tenantDropdownMenu');
-    if (tenantBtn && tenantMenu && !tenantBtn.contains(e.target) && !tenantMenu.contains(e.target)) {
-      tenantMenu.classList.add('hidden');
     }
   });
 }

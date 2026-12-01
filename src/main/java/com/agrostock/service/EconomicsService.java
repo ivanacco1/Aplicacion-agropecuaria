@@ -515,9 +515,8 @@ public class EconomicsService {
     public List<Map<String, Object>> getFixedCosts() {
         try {
             return jdbcClient.sql("""
-                SELECT fc.*, e.name as establishment_name
+                SELECT fc.*
                 FROM fixed_operating_costs fc
-                LEFT JOIN establishments e ON fc.establishment_id = e.id
                 ORDER BY fc.cost_date DESC, fc.created_at DESC
             """).query().listOfRows();
         } catch (Exception e) {
@@ -542,11 +541,10 @@ public class EconomicsService {
         String id = UUID.randomUUID().toString();
 
         jdbcClient.sql("""
-            INSERT INTO fixed_operating_costs (id, establishment_id, cost_category, description, amount, cost_date, period_month)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO fixed_operating_costs (id, cost_category, description, amount, cost_date, period_month)
+            VALUES (?, ?, ?, ?, ?, ?)
         """).params(
                 id,
-                (dto.establishment_id() != null && !dto.establishment_id().isBlank()) ? dto.establishment_id() : null,
                 category,
                 dto.description().trim(),
                 dto.amount(),

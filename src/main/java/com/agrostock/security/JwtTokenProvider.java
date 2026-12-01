@@ -67,10 +67,8 @@ public class JwtTokenProvider {
                 .issuer(ISSUER)
                 .audience().add(AUDIENCE).and()
                 .subject(principal.getUserId().toString())
-                .claim("tenant_id", principal.getTenantId().toString())
                 .claim("email", principal.getEmail())
                 .claim("role", principal.getRole().name())
-                .claim("establishment", principal.getEstablishmentName())
                 .issuedAt(now)
                 .expiration(validity)
                 .signWith(secretKey, Jwts.SIG.HS256)
@@ -86,7 +84,6 @@ public class JwtTokenProvider {
                 .issuer(ISSUER)
                 .audience().add(AUDIENCE).and()
                 .subject(principal.getUserId().toString())
-                .claim("tenant_id", principal.getTenantId().toString())
                 .claim("token_type", "REFRESH")
                 .issuedAt(now)
                 .expiration(validity)
@@ -122,11 +119,6 @@ public class JwtTokenProvider {
         return UUID.fromString(getClaims(token).getSubject());
     }
 
-    public UUID getTenantId(String token) {
-        String tenantStr = getClaims(token).get("tenant_id", String.class);
-        return tenantStr != null ? UUID.fromString(tenantStr) : null;
-    }
-
     public String getEmail(String token) {
         return getClaims(token).get("email", String.class);
     }
@@ -134,10 +126,6 @@ public class JwtTokenProvider {
     public UserRole getRole(String token) {
         String roleStr = getClaims(token).get("role", String.class);
         return roleStr != null ? UserRole.valueOf(roleStr) : UserRole.VIEWER;
-    }
-
-    public String getEstablishmentName(String token) {
-        return getClaims(token).get("establishment", String.class);
     }
 
     public boolean isRefreshToken(String token) {

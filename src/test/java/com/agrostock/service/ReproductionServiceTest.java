@@ -33,8 +33,7 @@ class ReproductionServiceTest {
         dataSource = new SingleConnectionDataSource("jdbc:sqlite::memory:", true);
         jdbcClient = JdbcClient.create(dataSource);
 
-        jdbcClient.sql("CREATE TABLE establishments (id TEXT PRIMARY KEY, name TEXT NOT NULL)").update();
-        jdbcClient.sql("CREATE TABLE paddocks (id TEXT PRIMARY KEY, establishment_id TEXT, name TEXT NOT NULL, hectares REAL NOT NULL, status TEXT DEFAULT 'en_uso', forage_type TEXT DEFAULT 'campo_natural', estimated_biomass_kg_dm_ha REAL DEFAULT 1800.0, min_residual_kg_dm_ha REAL DEFAULT 800.0, max_grazing_days INTEGER, min_rest_days INTEGER, last_forage_assessment_date TEXT)").update();
+        jdbcClient.sql("CREATE TABLE paddocks (id TEXT PRIMARY KEY, name TEXT NOT NULL, hectares REAL NOT NULL, status TEXT DEFAULT 'en_uso', forage_type TEXT DEFAULT 'campo_natural', estimated_biomass_kg_dm_ha REAL DEFAULT 1800.0, min_residual_kg_dm_ha REAL DEFAULT 800.0, max_grazing_days INTEGER, min_rest_days INTEGER, last_forage_assessment_date TEXT)").update();
         jdbcClient.sql("CREATE TABLE livestock_categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, target_gender TEXT, average_weight_kg REAL DEFAULT 380.0)").update();
         jdbcClient.sql("CREATE TABLE livestock_batches (id TEXT PRIMARY KEY, paddock_id TEXT NOT NULL, category_id TEXT NOT NULL, name TEXT NOT NULL, head_count INTEGER NOT NULL, average_weight_kg REAL DEFAULT 0.0, physiological_state TEXT DEFAULT 'general', updated_at TEXT DEFAULT (datetime('now', 'localtime')))").update();
         jdbcClient.sql("CREATE TABLE livestock_movements (id TEXT PRIMARY KEY, batch_id TEXT, movement_type TEXT NOT NULL, quantity INTEGER NOT NULL, origin_paddock_id TEXT, destination_paddock_id TEXT, cause_reason TEXT, notes TEXT, movement_date TEXT DEFAULT (date('now', 'localtime')), created_at TEXT DEFAULT (datetime('now', 'localtime')))").update();

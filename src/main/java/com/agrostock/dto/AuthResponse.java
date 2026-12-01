@@ -4,8 +4,7 @@ public record AuthResponse(
     String accessToken,
     long expiresIn,
     String userId,
-    String tenantId,
     String email,
-    String role,
-    String establishmentName
+    String fullName,
+    String role
 ) {}

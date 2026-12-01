@@ -10,27 +10,23 @@ import java.util.UUID;
 
 /**
  * Representación del usuario autenticado en Spring Security.
- * Contiene información de identidad, Tenant ID aislado y rol RBAC.
+ * Contiene información de identidad y rol RBAC.
  */
 public class UserPrincipal implements UserDetails {
 
     private final UUID userId;
-    private final UUID tenantId;
     private final String email;
     private final String password;
     private final UserRole role;
-    private final String establishmentName;
     private final boolean active;
     private final Collection<? extends GrantedAuthority> authorities;
 
-    public UserPrincipal(UUID userId, UUID tenantId, String email, String password,
-                         UserRole role, String establishmentName, boolean active) {
+    public UserPrincipal(UUID userId, String email, String password,
+                         UserRole role, boolean active) {
         this.userId = userId;
-        this.tenantId = tenantId;
         this.email = email;
         this.password = password;
         this.role = role;
-        this.establishmentName = establishmentName;
         this.active = active;
         this.authorities = List.of(new SimpleGrantedAuthority(role != null ? role.getAuthority() : "ROLE_VIEWER"));
     }
@@ -39,20 +35,12 @@ public class UserPrincipal implements UserDetails {
         return userId;
     }
 
-    public UUID getTenantId() {
-        return tenantId;
-    }
-
     public String getEmail() {
         return email;
     }
 
     public UserRole getRole() {
         return role;
-    }
-
-    public String getEstablishmentName() {
-        return establishmentName;
     }
 
     @Override

@@ -1,7 +1,6 @@
 package com.agrostock.service;
 
 import com.agrostock.dto.DispatchCreate;
-import com.agrostock.tenant.TenantContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -542,28 +541,11 @@ public class DispatchService {
 
         Map<String, Object> result = new HashMap<>(dispatchOpt.get());
 
-        // Leer datos del establecimiento dinámicamente (sin RENSPA/CUIT hardcodeados)
-        String estName = "Establecimiento (sin configurar)";
+        // Datos base de la estancia (completados/sobrescritos en cliente desde Ajustes)
+        String estName = "Estancia (sin configurar)";
         String estLocation = "Sin ubicación registrada";
         String renspa = "No registrado (cargar en ajustes)";
         String cuit = "No registrado";
-
-        try {
-            UUID tenantId = TenantContext.getTenantId();
-            Optional<Map<String, Object>> tenantOpt = tenantId != null
-                    ? jdbcClient.sql("SELECT name FROM tenants WHERE id = ? LIMIT 1")
-                            .param(tenantId.toString()).query().listOfRows().stream().findFirst()
-                    : Optional.empty();
-            if (tenantOpt.isPresent() && tenantOpt.get().get("name") != null) {
-                estName = String.valueOf(tenantOpt.get().get("name"));
-            } else {
-                Optional<Map<String, Object>> estOpt = jdbcClient.sql("SELECT name FROM establishments LIMIT 1")
-                        .query().listOfRows().stream().findFirst();
-                if (estOpt.isPresent() && estOpt.get().get("name") != null) {
-                    estName = String.valueOf(estOpt.get().get("name"));
-                }
-            }
-        } catch (Exception ignored) {}
 
         result.put("document_type", "REMITO INTERNO DE CARGA (No sustituye DT-e oficial SIGSA/SENASA)");
         result.put("establishment_name", estName);

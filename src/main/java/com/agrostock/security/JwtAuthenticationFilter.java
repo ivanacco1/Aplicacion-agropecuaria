@@ -60,18 +60,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
             try {
                 UUID userId = jwtTokenProvider.getUserId(token);
-                UUID tenantId = jwtTokenProvider.getTenantId(token);
                 String email = jwtTokenProvider.getEmail(token);
                 UserRole role = jwtTokenProvider.getRole(token);
-                String establishment = jwtTokenProvider.getEstablishmentName(token);
 
                 UserPrincipal principal = new UserPrincipal(
                         userId,
-                        tenantId,
                         email,
                         "", // Sin contraseña en el contexto de sesión/token
                         role,
-                        establishment,
                         true
                 );
 
@@ -97,11 +93,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             UserPrincipal devPrincipal = new UserPrincipal(
                     UUID.fromString("10000000-0000-0000-0000-000000000001"),
-                    UUID.fromString("00000000-0000-0000-0000-000000000001"),
                     "owner@agrostock.com",
                     "",
                     devRole,
-                    "Establecimiento Don Pedro",
                     true
             );
 

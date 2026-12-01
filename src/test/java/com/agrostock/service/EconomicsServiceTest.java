@@ -29,7 +29,6 @@ class EconomicsServiceTest {
         dataSource = new SingleConnectionDataSource("jdbc:sqlite::memory:", true);
         jdbcClient = JdbcClient.create(dataSource);
 
-        jdbcClient.sql("CREATE TABLE establishments (id TEXT PRIMARY KEY, name TEXT)").update();
         jdbcClient.sql("CREATE TABLE paddocks (id TEXT PRIMARY KEY, name TEXT, hectares REAL)").update();
         jdbcClient.sql("CREATE TABLE livestock_categories (id TEXT PRIMARY KEY, name TEXT)").update();
         jdbcClient.sql("CREATE TABLE livestock_batches (id TEXT PRIMARY KEY, paddock_id TEXT, category_id TEXT, name TEXT, head_count INTEGER, average_weight_kg REAL)").update();
@@ -57,7 +56,7 @@ class EconomicsServiceTest {
         """).update();
         jdbcClient.sql("""
             CREATE TABLE fixed_operating_costs (
-                id TEXT PRIMARY KEY, establishment_id TEXT, cost_category TEXT NOT NULL, description TEXT NOT NULL,
+                id TEXT PRIMARY KEY, cost_category TEXT NOT NULL, description TEXT NOT NULL,
                 amount REAL NOT NULL, cost_date TEXT NOT NULL, period_month TEXT,
                 created_at TEXT DEFAULT (datetime('now', 'localtime'))
             )
@@ -188,7 +187,7 @@ class EconomicsServiceTest {
 
         // 3. Gasto directo ($2.000.000) + Costo fijo ($4.000.000)
         economicsService.createBatchExpense(new BatchExpenseCreate("b1", "alimentacion", "Suplemento maíz", 2000000.0, today.minusDays(30).toString()));
-        economicsService.createFixedCost(new FixedOperatingCostCreate(null, "personal", "Sueldos anuales", 4000000.0, today.minusDays(5).toString()));
+        economicsService.createFixedCost(new FixedOperatingCostCreate("personal", "Sueldos anuales", 4000000.0, today.minusDays(5).toString()));
 
         // Stock inicial informado: 20.000 kg -> Diferencia inventario = 22.000 - 20.000 = +2.000 kg
         // Producción física de carne = 18.000 (vendidos) + 2.000 (dif inv) - 4.000 (comprados) = 16.000 kg

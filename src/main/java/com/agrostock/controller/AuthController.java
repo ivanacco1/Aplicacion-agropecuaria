@@ -2,7 +2,6 @@ package com.agrostock.controller;
 
 import com.agrostock.dto.AuthResponse;
 import com.agrostock.dto.LoginRequest;
-import com.agrostock.dto.RegisterTenantRequest;
 import com.agrostock.dto.UserDto;
 import com.agrostock.security.UserPrincipal;
 import com.agrostock.service.AuthService;
@@ -30,9 +29,6 @@ public class AuthController {
     @Value("${security.quick-login-enabled:false}")
     private boolean quickLoginEnabled;
 
-    @Value("${security.allow-public-registration:false}")
-    private boolean allowPublicRegistration;
-
     public AuthController(AuthService authService) {
         this.authService = authService;
     }
@@ -40,8 +36,7 @@ public class AuthController {
     @GetMapping("/client-config")
     public ResponseEntity<Map<String, Boolean>> getClientConfig() {
         return ResponseEntity.ok(Map.of(
-                "quickLoginEnabled", quickLoginEnabled,
-                "allowPublicRegistration", allowPublicRegistration
+                "quickLoginEnabled", quickLoginEnabled
         ));
     }
 
@@ -61,13 +56,6 @@ public class AuthController {
     public ResponseEntity<Map<String, String>> logout(HttpServletRequest request, HttpServletResponse response) {
         authService.logout(request, response);
         return ResponseEntity.ok(Map.of("message", "Sesión finalizada exitosamente"));
-    }
-
-    @PostMapping("/register-establishment")
-    public ResponseEntity<AuthResponse> registerEstablishment(@Valid @RequestBody RegisterTenantRequest request,
-                                                              HttpServletResponse response) {
-        AuthResponse authResponse = authService.registerEstablishment(request, response);
-        return ResponseEntity.status(HttpStatus.CREATED).body(authResponse);
     }
 
     @GetMapping("/me")

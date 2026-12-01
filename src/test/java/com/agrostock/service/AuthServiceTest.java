@@ -2,7 +2,6 @@ package com.agrostock.service;
 
 import com.agrostock.dto.AuthResponse;
 import com.agrostock.dto.LoginRequest;
-import com.agrostock.dto.RegisterTenantRequest;
 import com.agrostock.security.JwtTokenProvider;
 import com.agrostock.security.UserRole;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,7 +53,7 @@ class AuthServiceTest {
         assertThat(authResponse.accessToken()).isNotBlank();
         assertThat(authResponse.role()).isEqualTo("OWNER");
         assertThat(authResponse.email()).isEqualTo("owner@agrostock.com");
-        assertThat(authResponse.establishmentName()).isEqualTo("Establecimiento Don Pedro");
+        assertThat(authResponse.fullName()).isNotBlank();
 
         // Validar cookie refresh
         assertThat(response.getHeader("Set-Cookie")).contains(AuthService.REFRESH_TOKEN_COOKIE_NAME);
@@ -77,29 +76,6 @@ class AuthServiceTest {
         LoginRequest request = new LoginRequest("inexistente@agrostock.com", "password123");
 
         assertThrows(ResponseStatusException.class, () -> authService.login(request, response));
-    }
-
-    @Test
-    @DisplayName("Registro de nueva estancia B2B crea Tenant y usuario OWNER")
-    void testRegisterEstablishment() {
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        RegisterTenantRequest request = new RegisterTenantRequest(
-            "Cabaña Los Ombúes",
-            "admin@losombues.com",
-            "Segura2026!",
-            "Carlos Casares",
-            "02.045.1.00999/01"
-        );
-
-        AuthResponse authResponse = authService.registerEstablishment(request, response);
-
-        assertThat(authResponse).isNotNull();
-        assertThat(authResponse.establishmentName()).isEqualTo("Cabaña Los Ombúes");
-        assertThat(authResponse.role()).isEqualTo(UserRole.OWNER.name());
-        assertThat(authResponse.email()).isEqualTo("admin@losombues.com");
-
-        // Intentar registrar el mismo email de nuevo debe fallar con 409
-        assertThrows(ResponseStatusException.class, () -> authService.registerEstablishment(request, response));
     }
 
     @Test

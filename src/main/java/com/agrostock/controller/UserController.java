@@ -31,16 +31,15 @@ public class UserController {
     }
 
     @GetMapping
-    public ResponseEntity<List<UserSummaryDto>> listUsers(@AuthenticationPrincipal UserPrincipal principal) {
-        List<UserSummaryDto> users = userService.listUsersForTenant(principal.getTenantId());
+    public ResponseEntity<List<UserSummaryDto>> listUsers() {
+        List<UserSummaryDto> users = userService.listUsers();
         return ResponseEntity.ok(users);
     }
 
     @PostMapping
     public ResponseEntity<UserSummaryDto> createUser(
-            @Valid @RequestBody CreateUserRequest request,
-            @AuthenticationPrincipal UserPrincipal principal) {
-        UserSummaryDto created = userService.createUser(principal.getTenantId(), request);
+            @Valid @RequestBody CreateUserRequest request) {
+        UserSummaryDto created = userService.createUser(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
@@ -48,7 +47,7 @@ public class UserController {
     public ResponseEntity<Map<String, String>> toggleUserStatus(
             @PathVariable UUID id,
             @AuthenticationPrincipal UserPrincipal principal) {
-        userService.toggleUserStatus(principal.getTenantId(), id, principal);
+        userService.toggleUserStatus(id, principal);
         return ResponseEntity.ok(Map.of("message", "Estado de usuario actualizado correctamente"));
     }
 
@@ -56,7 +55,7 @@ public class UserController {
     public ResponseEntity<Map<String, String>> deleteUser(
             @PathVariable UUID id,
             @AuthenticationPrincipal UserPrincipal principal) {
-        userService.deleteUser(principal.getTenantId(), id, principal);
-        return ResponseEntity.ok(Map.of("message", "Usuario eliminado del establecimiento"));
+        userService.deleteUser(id, principal);
+        return ResponseEntity.ok(Map.of("message", "Usuario eliminado de la estancia"));
     }
 }

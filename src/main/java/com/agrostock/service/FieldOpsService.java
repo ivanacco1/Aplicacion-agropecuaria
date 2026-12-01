@@ -27,10 +27,9 @@ public class FieldOpsService {
         List<Map<String, Object>> records;
         try {
             records = jdbcClient.sql("""
-                SELECT rr.*, p.name as paddock_name, e.name as establishment_name
+                SELECT rr.*, p.name as paddock_name
                 FROM rainfall_records rr
                 LEFT JOIN paddocks p ON rr.paddock_id = p.id
-                LEFT JOIN establishments e ON rr.establishment_id = e.id
                 ORDER BY rr.record_date DESC, rr.created_at DESC
             """).query().listOfRows();
         } catch (Exception e) {
@@ -96,11 +95,10 @@ public class FieldOpsService {
 
         String id = UUID.randomUUID().toString();
         jdbcClient.sql("""
-            INSERT INTO rainfall_records (id, establishment_id, paddock_id, record_date, millimeters, operator_name, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO rainfall_records (id, paddock_id, record_date, millimeters, operator_name, notes)
+            VALUES (?, ?, ?, ?, ?, ?)
         """).params(
                 id,
-                (dto.establishment_id() != null && !dto.establishment_id().isBlank()) ? dto.establishment_id() : null,
                 (dto.paddock_id() != null && !dto.paddock_id().isBlank()) ? dto.paddock_id() : null,
                 recDate,
                 dto.millimeters(),

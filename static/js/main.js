@@ -57,8 +57,6 @@ import {
 import {
   toggleRoleDropdown,
   closeRoleDropdown,
-  toggleTenantDropdown,
-  selectTenant,
   switchActiveRole,
   updateRoleBadgeUI,
   applyRBACPermissions,
@@ -259,7 +257,8 @@ import {
   loadEstanciaSettings,
   applyEstanciaSettingsUI,
   openSettingsModal,
-  saveEstanciaSettings
+  saveEstanciaSettings,
+  dismissDashboardAlert
 } from './modules/reports.js';
 
 // ==================== POBLAR SELECTORES DE FORMULARIOS ====================
@@ -402,11 +401,9 @@ Object.assign(window, {
   toggleFieldMode,
   openShortcutsModal,
 
-  // RBAC y Multi-tenant
+  // RBAC
   toggleRoleDropdown,
   closeRoleDropdown,
-  toggleTenantDropdown,
-  selectTenant: (id, name) => selectTenant(id, name, refreshData),
   switchActiveRole: (role) => {
     switchActiveRole(role, switchTab);
     refreshData();
@@ -603,6 +600,7 @@ Object.assign(window, {
   applyEstanciaSettingsUI,
   openSettingsModal,
   saveEstanciaSettings,
+  dismissDashboardAlert,
 
   // Autenticación Real y Gestión de Usuarios
   handleLoginSubmit: (e) => handleLoginSubmit(e, refreshData),

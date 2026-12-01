@@ -4,6 +4,35 @@ import { dashboardApi, reportsApi } from '../api.js';
 import { showToast, closeModal, animateCountUp } from '../utils/helpers.js';
 import { renderPaddockCroquis, renderCalendarTasks } from './paddocks.js';
 
+const DISMISSED_ALERTS_KEY = 'agrostock_dismissed_alerts';
+const latestAlertSignatures = {};
+
+function getDismissedAlerts() {
+  try {
+    return JSON.parse(sessionStorage.getItem(DISMISSED_ALERTS_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function saveDismissedAlerts(map) {
+  try {
+    sessionStorage.setItem(DISMISSED_ALERTS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+export function dismissDashboardAlert(alertKey) {
+  const boxId = alertKey === 'withdrawal' ? 'withdrawalAlertBox' : 'sanitaryScheduleAlertBox';
+  const box = document.getElementById(boxId);
+  if (box) box.classList.add('hidden');
+
+  const dismissed = getDismissedAlerts();
+  dismissed[alertKey] = latestAlertSignatures[alertKey] || 'dismissed';
+  saveDismissedAlerts(dismissed);
+}
+
 export async function loadSummary() {
   try {
     const data = await dashboardApi.getSummary();
@@ -63,7 +92,17 @@ export async function loadSummary() {
     const alertList = document.getElementById('withdrawalAlertList');
     if (alertBox && alertList) {
       if (data.active_withdrawals && data.active_withdrawals.length > 0) {
-        alertBox.classList.remove('hidden');
+        const sig = data.active_withdrawals
+          .map(w => `${w.batch_name}|${w.medicine_name}|${w.withdrawal_end_date}`)
+          .sort()
+          .join(';');
+        latestAlertSignatures.withdrawal = sig;
+        const dismissed = getDismissedAlerts();
+        if (dismissed.withdrawal === sig) {
+          alertBox.classList.add('hidden');
+        } else {
+          alertBox.classList.remove('hidden');
+        }
         alertList.innerHTML = data.active_withdrawals.map(w => `
           <div class="bg-white p-3 rounded-md border border-rose-300 flex flex-col sm:flex-row justify-between sm:items-center gap-2">
             <div>
@@ -91,7 +130,15 @@ export async function loadSummary() {
       const overdue = data.overdue_campaigns_count || 0;
       const upcoming = data.upcoming_campaigns_count || 0;
       if (overdue > 0 || upcoming > 0) {
-        schedBox.classList.remove('hidden');
+        const alerts = data.sanitary_alerts || [];
+        const sig = `${overdue}:${upcoming}:${alerts.map(a => `${a.name}|${a.scheduled_date}|${a.computed_status}`).join(';')}`;
+        latestAlertSignatures.sanitarySchedule = sig;
+        const dismissed = getDismissedAlerts();
+        if (dismissed.sanitarySchedule === sig) {
+          schedBox.classList.add('hidden');
+        } else {
+          schedBox.classList.remove('hidden');
+        }
         schedSummary.textContent = `${overdue} campaña(s) vencida(s) y ${upcoming} próxima(s) en los siguientes 15 días.`;
         schedList.innerHTML = (data.sanitary_alerts || []).slice(0, 4).map(a => `
           <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-lg border ${
@@ -145,18 +192,18 @@ export async function loadSummary() {
         }[p.rotation_level] || 'bg-slate-100 text-slate-700';
 
         const stockingBadgeClass = {
-          'optimo': 'bg-emerald-100 text-emerald-800 font-bold',
-          'baja_carga': 'bg-amber-100 text-amber-800 font-bold',
-          'sobrepastoreo': 'bg-rose-100 text-rose-800 font-black',
-          'descanso': 'bg-slate-100 text-slate-600 font-semibold'
-        }[p.stocking_level] || 'bg-slate-100 text-slate-700';
+          'optimo': 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 font-bold',
+          'baja_carga': 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 font-bold',
+          'sobrepastoreo': 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300 font-black',
+          'descanso': 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 font-semibold'
+        }[p.stocking_level] || 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
 
         return `
           <div class="bg-white p-4 sm:p-5 rounded-lg shadow-sm border-2 border-slate-200 flex flex-col justify-between agro-card">
             <div>
               <div class="flex justify-between items-start mb-1">
-                <h4 class="font-black text-slate-900 text-base sm:text-lg">${p.name}</h4>
-                <span class="text-xs font-black px-2.5 py-1 rounded ${isOccupied ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">
+                <h4 class="font-black text-slate-900 dark:text-white text-base sm:text-lg">${p.name}</h4>
+                <span class="text-xs font-black px-2.5 py-1 rounded ${isOccupied ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}">
                   ${isOccupied ? 'Ocupado' : 'Libre'}
                 </span>
               </div>

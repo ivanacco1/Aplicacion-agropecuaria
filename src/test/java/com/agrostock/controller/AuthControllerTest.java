@@ -2,7 +2,6 @@ package com.agrostock.controller;
 
 import com.agrostock.dto.AuthResponse;
 import com.agrostock.dto.LoginRequest;
-import com.agrostock.dto.RegisterTenantRequest;
 import com.agrostock.dto.UserDto;
 import com.agrostock.security.UserPrincipal;
 import com.agrostock.security.UserRole;
@@ -59,10 +58,9 @@ class AuthControllerTest {
                 "mock-access-token-jwt",
                 900L,
                 UUID.randomUUID().toString(),
-                UUID.randomUUID().toString(),
                 "owner@agrostock.com",
-                "OWNER",
-                "Establecimiento Don Pedro"
+                "Juan Pedro Hernandez (Dueño)",
+                "OWNER"
         );
 
         when(authService.login(any(), any())).thenReturn(resp);
@@ -83,10 +81,9 @@ class AuthControllerTest {
                 "new-access-token",
                 900L,
                 UUID.randomUUID().toString(),
-                UUID.randomUUID().toString(),
                 "owner@agrostock.com",
-                "OWNER",
-                "Establecimiento Don Pedro"
+                "Juan Pedro Hernandez (Dueño)",
+                "OWNER"
         );
 
         when(authService.refreshToken(any(), any())).thenReturn(resp);
@@ -106,37 +103,6 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/auth/register-establishment debe registrar tenant y retornar 201 Created")
-    void testRegisterEstablishment() throws Exception {
-        RegisterTenantRequest req = new RegisterTenantRequest(
-                "Estancia El Ombú",
-                "carlos@elombu.com",
-                "SuperPassword2026!",
-                "Carlos Sanchez",
-                "01.023.0.00123/00"
-        );
-
-        AuthResponse resp = new AuthResponse(
-                "token-nuevo-tenant",
-                900L,
-                UUID.randomUUID().toString(),
-                UUID.randomUUID().toString(),
-                "carlos@elombu.com",
-                "OWNER",
-                "Estancia El Ombú"
-        );
-
-        when(authService.registerEstablishment(any(), any())).thenReturn(resp);
-
-        mockMvc.perform(post("/api/auth/register-establishment")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.establishmentName").value("Estancia El Ombú"))
-                .andExpect(jsonPath("$.role").value("OWNER"));
-    }
-
-    @Test
     @DisplayName("GET /api/auth/me sin autenticación debe retornar 401 Unauthorized")
     void testGetCurrentUser_Unauthenticated() throws Exception {
         mockMvc.perform(get("/api/auth/me"))
@@ -147,16 +113,15 @@ class AuthControllerTest {
     @DisplayName("GET /api/auth/me autenticado debe retornar datos del usuario actual")
     void testGetCurrentUser_Authenticated() throws Exception {
         UUID uId = UUID.randomUUID();
-        UUID tId = UUID.randomUUID();
         UserPrincipal principal = new UserPrincipal(
-                uId, tId, "vet@agrostock.com", "", UserRole.VET, "Estancia El Ombú", true
+                uId, "vet@agrostock.com", "", UserRole.VET, true
         );
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities())
         );
 
         UserDto userDto = new UserDto(
-                uId.toString(), tId.toString(), "vet@agrostock.com", "Dr. Sanitario", "VET", "Estancia El Ombú", true
+                uId.toString(), "vet@agrostock.com", "Dr. Sanitario", "VET", true
         );
         when(authService.getCurrentUser(any())).thenReturn(userDto);
 

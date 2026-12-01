@@ -1,7 +1,6 @@
 package com.agrostock.dto;
 
 public record PaddockCreate(
-    String establishment_id,
     String name,
     Double hectares,
     String forage_type,
@@ -10,7 +9,7 @@ public record PaddockCreate(
     Integer max_grazing_days,
     Integer min_rest_days
 ) {
-    public PaddockCreate(String establishment_id, String name, Double hectares) {
-        this(establishment_id, name, hectares, "campo_natural", 1800.0, 800.0, null, null);
+    public PaddockCreate(String name, Double hectares) {
+        this(name, hectares, "campo_natural", 1800.0, 800.0, null, null);
     }
 }
