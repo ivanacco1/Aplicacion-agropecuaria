@@ -127,7 +127,7 @@ public class SummaryService {
         Map<String, Double> evByPaddock = new HashMap<>();
         double ranchTotalEvSum = 0.0;
         for (Map<String, Object> b : batchEvRows) {
-            String pid = (String) b.get("paddock_id");
+            String pid = java.util.Objects.toString(b.get("paddock_id"), null);
             long bHeads = ((Number) b.get("head_count")).longValue();
             double bWeight = ((Number) b.get("eff_weight")).doubleValue();
             double evHead = IntelligenceService.calculatePhysiologicalEvPerHead(
@@ -144,7 +144,7 @@ public class SummaryService {
 
         for (Map<String, Object> r : rawPaddocks) {
             Map<String, Object> p = new HashMap<>(r);
-            String paddockId = (String) r.get("id");
+            String paddockId = java.util.Objects.toString(r.get("id"), null);
             String paddockName = (String) r.get("name");
             double ha = ((Number) r.get("hectares")).doubleValue();
             long heads = ((Number) r.get("total_heads")).longValue();
@@ -323,7 +323,7 @@ public class SummaryService {
 
         Map<String, List<Map<String, Object>>> weighingsByAnimal = new HashMap<>();
         for (Map<String, Object> w : weighingsList) {
-            weighingsByAnimal.computeIfAbsent((String) w.get("animal_id"), k -> new ArrayList<>()).add(w);
+            weighingsByAnimal.computeIfAbsent(java.util.Objects.toString(w.get("animal_id"), null), k -> new ArrayList<>()).add(w);
         }
 
         double totalGdp = 0.0;

@@ -219,9 +219,9 @@ public class SanitaryScheduleService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Esta campaña ya fue ejecutada");
         }
 
-        String supplyId = (String) camp.get("supply_id");
-        String targetBatchId = (String) camp.get("target_batch_id");
-        String targetCategoryId = (String) camp.get("target_category_id");
+        String supplyId = java.util.Objects.toString(camp.get("supply_id"), null);
+        String targetBatchId = java.util.Objects.toString(camp.get("target_batch_id"), null);
+        String targetCategoryId = java.util.Objects.toString(camp.get("target_category_id"), null);
         double dosePerHead = (req != null && req.dose_per_head() != null && req.dose_per_head() > 0)
                 ? req.dose_per_head()
                 : (camp.get("dose_per_head") != null ? ((Number) camp.get("dose_per_head")).doubleValue() : 2.0);
@@ -251,7 +251,7 @@ public class SanitaryScheduleService {
                 int heads = ((Number) batch.get("head_count")).intValue();
                 if (heads <= 0) continue;
                 Map<String, Object> ev = healthService.recordTreatment(new HealthEventCreate(
-                        (String) batch.get("id"),
+                        java.util.Objects.toString(batch.get("id"), null),
                         supplyId,
                         heads,
                         dosePerHead,

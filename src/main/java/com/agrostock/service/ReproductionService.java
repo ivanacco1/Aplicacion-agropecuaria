@@ -37,7 +37,7 @@ public class ReproductionService {
         List<Map<String, Object>> result = new ArrayList<>();
         for (Map<String, Object> s : seasons) {
             Map<String, Object> row = new HashMap<>(s);
-            String seasonId = (String) s.get("id");
+            String seasonId = java.util.Objects.toString(s.get("id"), null);
             List<Map<String, Object>> bulls = jdbcClient.sql("""
                 SELECT bsb.animal_id, bsb.tag_number, a.name, a.breed
                 FROM breeding_season_bulls bsb
@@ -139,7 +139,7 @@ public class ReproductionService {
         int updated = jdbcClient.sql("""
             UPDATE breeding_seasons
             SET venereal_test_status = ?,
-                venereal_test_date = COALESCE(?, venereal_test_date, date('now', 'localtime')),
+                venereal_test_date = COALESCE(?, venereal_test_date, CURRENT_DATE),
                 status = ?
             WHERE id = ?
         """).params(cleanStatus, testDate, seasonStatus, seasonId).update();
@@ -222,13 +222,13 @@ public class ReproductionService {
             try {
                 jdbcClient.sql("""
                     UPDATE individual_animals
-                    SET reproductive_status = ?, pregnancy_stage = ?, updated_at = datetime('now', 'localtime')
+                    SET reproductive_status = ?, pregnancy_stage = ?, updated_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                 """).params(newRepro, resultClean, animalId).update();
             } catch (Exception ex) {
                 jdbcClient.sql("""
                     UPDATE individual_animals
-                    SET reproductive_status = ?, updated_at = datetime('now', 'localtime')
+                    SET reproductive_status = ?, updated_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                 """).params(newRepro, animalId).update();
             }

@@ -57,7 +57,7 @@ public class SupplyService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stock insuficiente en el depósito");
             }
             double current = ((Number) stockRow.get().get("current_quantity")).doubleValue();
-            jdbcClient.sql("UPDATE supply_stocks SET current_quantity = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
+            jdbcClient.sql("UPDATE supply_stocks SET current_quantity = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                     .params(current - m.quantity(), stockRow.get().get("id"))
                     .update();
             qtyChange = -m.quantity();
@@ -70,7 +70,7 @@ public class SupplyService {
                     SET current_quantity = ?, 
                         batch_code = COALESCE(?, batch_code),
                         expiration_date = COALESCE(?, expiration_date),
-                        updated_at = datetime('now', 'localtime')
+                        updated_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                 """).params(current + m.quantity(), m.batch_code(), m.expiration_date(), stockRow.get().get("id"))
                     .update();

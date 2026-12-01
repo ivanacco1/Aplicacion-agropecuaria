@@ -39,7 +39,7 @@ public class UserService {
                 rs.getString("email"),
                 rs.getString("full_name"),
                 rs.getString("role"),
-                rs.getInt("active") == 1,
+                rs.getBoolean("active"),
                 rs.getString("created_at")
             ))
             .list();
@@ -65,7 +65,7 @@ public class UserService {
 
         jdbcClient.sql("""
                 INSERT INTO users (id, email, password_hash, full_name, role, active)
-                VALUES (?, ?, ?, ?, ?, 1)
+                VALUES (?, ?, ?, ?, ?, TRUE)
             """)
             .params(
                 newUserId.toString(),
@@ -94,7 +94,7 @@ public class UserService {
 
         int updated = jdbcClient.sql("""
                 UPDATE users
-                SET active = CASE WHEN active = 1 THEN 0 ELSE 1 END
+                SET active = NOT active
                 WHERE id = ?
             """)
             .params(targetUserId.toString())
@@ -105,13 +105,13 @@ public class UserService {
         }
 
         // Si la cuenta quedó inactiva, revocar sus refresh tokens activos
-        Integer isActive = jdbcClient.sql("SELECT active FROM users WHERE id = ?")
+        Boolean isActive = jdbcClient.sql("SELECT active FROM users WHERE id = ?")
             .params(targetUserId.toString())
-            .query(Integer.class)
+            .query(Boolean.class)
             .optional()
-            .orElse(0);
-        if (isActive == 0) {
-            jdbcClient.sql("UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?")
+            .orElse(false);
+        if (!Boolean.TRUE.equals(isActive)) {
+            jdbcClient.sql("UPDATE refresh_tokens SET revoked = TRUE WHERE user_id = ?")
                 .params(targetUserId.toString())
                 .update();
         }

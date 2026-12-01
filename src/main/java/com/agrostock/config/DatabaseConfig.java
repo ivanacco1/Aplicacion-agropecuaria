@@ -48,6 +48,9 @@ public class DatabaseConfig {
         if (datasourceUrl != null && datasourceUrl.toLowerCase().startsWith("jdbc:sqlite:")) {
             // Aplicar PRAGMAs en TODAS las conexiones del pool HikariCP
             hikari.setConnectionInitSql("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+        } else if (datasourceUrl != null && datasourceUrl.toLowerCase().startsWith("jdbc:postgresql:")) {
+            // Permite que PostgreSQL convierta parámetros String a UUID, DATE y TIMESTAMPTZ automáticamente
+            hikari.addDataSourceProperty("stringtype", "unspecified");
         }
 
         return hikari;

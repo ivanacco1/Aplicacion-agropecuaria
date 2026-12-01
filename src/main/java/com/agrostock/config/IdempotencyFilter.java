@@ -86,8 +86,9 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         if (status >= 200 && status < 300) {
             try {
                 jdbcClient.sql("""
-                        INSERT OR IGNORE INTO idempotency_keys (idempotency_key, method, path, status_code, response_body)
+                        INSERT INTO idempotency_keys (idempotency_key, method, path, status_code, response_body)
                         VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT DO NOTHING
                     """)
                     .params(trimmedKey, method, path, status, body)
                     .update();

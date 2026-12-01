@@ -104,14 +104,14 @@ public class LivestockService {
         try {
             jdbcClient.sql("""
                 UPDATE livestock_batches 
-                SET name = ?, paddock_id = ?, category_id = ?, head_count = ?, average_weight_kg = ?, physiological_state = ?, updated_at = datetime('now', 'localtime')
+                SET name = ?, paddock_id = ?, category_id = ?, head_count = ?, average_weight_kg = ?, physiological_state = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             """).params(b.name(), b.paddock_id(), b.category_id(), b.head_count(), avgW, physState, id)
                 .update();
         } catch (Exception ex) {
             jdbcClient.sql("""
                 UPDATE livestock_batches 
-                SET name = ?, paddock_id = ?, category_id = ?, head_count = ?, average_weight_kg = ?, updated_at = datetime('now', 'localtime')
+                SET name = ?, paddock_id = ?, category_id = ?, head_count = ?, average_weight_kg = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             """).params(b.name(), b.paddock_id(), b.category_id(), b.head_count(), avgW, id)
                 .update();
@@ -170,7 +170,7 @@ public class LivestockService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El conteo de cabezas no puede ser negativo");
         }
 
-        jdbcClient.sql("UPDATE livestock_batches SET head_count = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
+        jdbcClient.sql("UPDATE livestock_batches SET head_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                 .params(newCount, q.batch_id())
                 .update();
 
@@ -201,7 +201,7 @@ public class LivestockService {
         Map<String, Object> batch = batchOpt.get();
         int currentHeads = ((Number) batch.get("head_count")).intValue();
         double prevAvgWeight = batch.get("average_weight_kg") != null ? ((Number) batch.get("average_weight_kg")).doubleValue() : 0.0;
-        String paddockId = (String) batch.get("paddock_id");
+        String paddockId = java.util.Objects.toString(batch.get("paddock_id"), null);
 
         int headsWeighed = (req.head_count() != null && req.head_count() > 0) ? req.head_count() : currentHeads;
         if (headsWeighed <= 0) {
@@ -212,7 +212,7 @@ public class LivestockService {
 
         jdbcClient.sql("""
             UPDATE livestock_batches
-            SET average_weight_kg = ?, updated_at = datetime('now', 'localtime')
+            SET average_weight_kg = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
         """).params(newAvgWeight, batchId).update();
 
@@ -344,7 +344,7 @@ public class LivestockService {
         }
 
         Map<String, Object> mother = motherOpt.get();
-        String originPaddockId = (String) mother.get("paddock_id");
+        String originPaddockId = java.util.Objects.toString(mother.get("paddock_id"), null);
         String targetPaddockId = (req.target_paddock_id() != null && !req.target_paddock_id().isBlank())
                 ? req.target_paddock_id()
                 : originPaddockId;
@@ -378,7 +378,7 @@ public class LivestockService {
 
         // Pasar estado fisiológico de las madres a vaca_seca
         try {
-            jdbcClient.sql("UPDATE livestock_batches SET physiological_state = 'vaca_seca', updated_at = datetime('now', 'localtime') WHERE id = ?")
+            jdbcClient.sql("UPDATE livestock_batches SET physiological_state = 'vaca_seca', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                     .param(motherBatchId).update();
         } catch (Exception ignored) {}
 
@@ -389,7 +389,7 @@ public class LivestockService {
                 try {
                     jdbcClient.sql("""
                         UPDATE individual_animals
-                        SET batch_id = ?, paddock_id = ?, category_id = ?, updated_at = datetime('now', 'localtime')
+                        SET batch_id = ?, paddock_id = ?, category_id = ?, updated_at = CURRENT_TIMESTAMP
                         WHERE id = ? OR tag_number = ?
                     """).params(weanedBatchId, targetPaddockId, targetCategoryId, cid, cid).update();
 
@@ -459,7 +459,7 @@ public class LivestockService {
             try {
                 jdbcClient.sql("""
                     UPDATE livestock_batches
-                    SET category_id = ?, name = ?, physiological_state = ?, updated_at = datetime('now', 'localtime')
+                    SET category_id = ?, name = ?, physiological_state = ?, updated_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                 """).params(req.target_category_id(), updatedName, physState, batchId).update();
             } catch (Exception ex) {
@@ -467,7 +467,7 @@ public class LivestockService {
                         .params(req.target_category_id(), updatedName, batchId).update();
             }
         } else {
-            jdbcClient.sql("UPDATE livestock_batches SET head_count = head_count - ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
+            jdbcClient.sql("UPDATE livestock_batches SET head_count = head_count - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                     .params(moveHeads, batchId).update();
 
             targetBatchId = UUID.randomUUID().toString();
@@ -496,7 +496,7 @@ public class LivestockService {
                     if (aid == null || aid.isBlank()) continue;
                     jdbcClient.sql("""
                         UPDATE individual_animals
-                        SET category_id = ?, batch_id = ?, updated_at = datetime('now', 'localtime')
+                        SET category_id = ?, batch_id = ?, updated_at = CURRENT_TIMESTAMP
                         WHERE id = ? OR tag_number = ?
                     """).params(req.target_category_id(), targetBatchId, aid, aid).update();
 
@@ -507,7 +507,7 @@ public class LivestockService {
                             "Pase de categoría a " + targetCatNameOpt.get()).update();
                 }
             } else if (fullReclassify) {
-                jdbcClient.sql("UPDATE individual_animals SET category_id = ?, updated_at = datetime('now', 'localtime') WHERE batch_id = ? AND status = 'activo'")
+                jdbcClient.sql("UPDATE individual_animals SET category_id = ?, updated_at = CURRENT_TIMESTAMP WHERE batch_id = ? AND status = 'activo'")
                         .params(req.target_category_id(), batchId).update();
             }
         } catch (Exception ignored) {}
@@ -575,7 +575,7 @@ public class LivestockService {
 
         Map<String, Double> evByPaddock = new HashMap<>();
         for (Map<String, Object> b : batchRows) {
-            String pid = (String) b.get("paddock_id");
+            String pid = java.util.Objects.toString(b.get("paddock_id"), null);
             if (pid == null) continue;
             long bHeads = ((Number) b.get("head_count")).longValue();
             double bWeight = ((Number) b.get("eff_weight")).doubleValue();
@@ -591,7 +591,7 @@ public class LivestockService {
         List<Map<String, Object>> list = new ArrayList<>();
         for (Map<String, Object> r : raw) {
             Map<String, Object> p = new HashMap<>(r);
-            String paddockId = (String) r.get("id");
+            String paddockId = java.util.Objects.toString(r.get("id"), null);
             long heads = ((Number) r.get("total_heads")).longValue();
             double ha = ((Number) r.get("hectares")).doubleValue();
             double totalWeight = ((Number) r.get("total_weight_kg")).doubleValue();
@@ -662,7 +662,7 @@ public class LivestockService {
                     id, name, hectares, forage_type,
                     estimated_biomass_kg_dm_ha, min_residual_kg_dm_ha, max_grazing_days, min_rest_days,
                     last_forage_assessment_date
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, date('now', 'localtime'))
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_DATE)
             """).params(newId, p.name(), p.hectares(), forageType, biomass, minResidual, p.max_grazing_days(), p.min_rest_days())
                 .update();
         } catch (Exception ex) {
@@ -694,7 +694,7 @@ public class LivestockService {
                     min_residual_kg_dm_ha = ?,
                     max_grazing_days = ?,
                     min_rest_days = ?,
-                    last_forage_assessment_date = date('now', 'localtime')
+                    last_forage_assessment_date = CURRENT_DATE
                 WHERE id = ?
             """).params(p.name(), p.hectares(), forageType, biomass, minResidual, p.max_grazing_days(), p.min_rest_days(), id)
                 .update();

@@ -213,10 +213,10 @@ public class FieldOpsService {
         int updated = jdbcClient.sql("""
             UPDATE paddock_infrastructure
             SET condition_status = ?,
-                last_inspection_date = date('now', 'localtime'),
+                last_inspection_date = CURRENT_DATE,
                 reported_by = ?,
                 notes = COALESCE(?, notes),
-                updated_at = datetime('now', 'localtime')
+                updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
         """).params(cleanCondition, reportedBy, notes, id).update();
 

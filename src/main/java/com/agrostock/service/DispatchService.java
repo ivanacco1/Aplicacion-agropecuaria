@@ -370,7 +370,7 @@ public class DispatchService {
                     effectiveHeadCount,
                     avgWeight,
                     totalWeight,
-                    0,
+                    false,
                     warningText,
                     dto.operator_name(),
                     dto.notes(),
@@ -401,7 +401,7 @@ public class DispatchService {
                     effectiveHeadCount,
                     avgWeight,
                     totalWeight,
-                    0,
+                    false,
                     warningText,
                     dto.operator_name(),
                     dto.notes()
@@ -417,8 +417,8 @@ public class DispatchService {
         List<String> dispatchedTags = new ArrayList<>();
         if (!selectedAnimals.isEmpty()) {
             for (Map<String, Object> a : selectedAnimals) {
-                String aid = (String) a.get("id");
-                String tag = (String) a.get("tag_number");
+                String aid = a.get("id") != null ? a.get("id").toString() : null;
+                String tag = a.get("tag_number") != null ? a.get("tag_number").toString() : null;
                 Double weight = a.get("weight_kg") != null ? ((Number) a.get("weight_kg")).doubleValue() : null;
                 dispatchedTags.add(tag);
 
@@ -427,7 +427,7 @@ public class DispatchService {
                     VALUES (?, ?, ?, ?, ?)
                 """).params(UUID.randomUUID().toString(), dispatchId, aid, tag, weight).update();
 
-                jdbcClient.sql("UPDATE individual_animals SET status = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
+                jdbcClient.sql("UPDATE individual_animals SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                         .params(newAnimalStatus, aid)
                         .update();
 
@@ -450,8 +450,8 @@ public class DispatchService {
                     ? "venta"
                     : "traslado_externo";
             if (dto.batch_id() != null && !dto.batch_id().isBlank()) {
-                jdbcClient.sql("UPDATE livestock_batches SET head_count = MAX(0, head_count - ?), updated_at = datetime('now', 'localtime') WHERE id = ?")
-                        .params(effectiveHeadCount, dto.batch_id())
+                jdbcClient.sql("UPDATE livestock_batches SET head_count = CASE WHEN head_count > ? THEN head_count - ? ELSE 0 END, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+                        .params(effectiveHeadCount, effectiveHeadCount, dto.batch_id())
                         .update();
 
                 String tagNote = dispatchedTags.isEmpty() ? "" : " | Caravanas: " + String.join(", ", dispatchedTags);
@@ -470,14 +470,15 @@ public class DispatchService {
                 // Descontar por lote de origen de cada caravana seleccionada
                 Map<String, Long> countByBatch = new LinkedHashMap<>();
                 for (Map<String, Object> a : selectedAnimals) {
-                    String bid = (String) a.get("batch_id");
+                    String bid = a.get("batch_id") != null ? a.get("batch_id").toString() : null;
                     if (bid != null && !bid.isBlank()) {
                         countByBatch.merge(bid, 1L, Long::sum);
                     }
                 }
                 for (Map.Entry<String, Long> entry : countByBatch.entrySet()) {
-                    jdbcClient.sql("UPDATE livestock_batches SET head_count = MAX(0, head_count - ?), updated_at = datetime('now', 'localtime') WHERE id = ?")
-                            .params(entry.getValue().intValue(), entry.getKey())
+                    int qty = entry.getValue().intValue();
+                    jdbcClient.sql("UPDATE livestock_batches SET head_count = CASE WHEN head_count > ? THEN head_count - ? ELSE 0 END, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+                            .params(qty, qty, entry.getKey())
                             .update();
                     jdbcClient.sql("""
                         INSERT INTO livestock_movements (id, batch_id, movement_type, quantity, origin_paddock_id, cause_reason, notes)

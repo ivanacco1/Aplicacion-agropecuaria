@@ -49,7 +49,7 @@ public class IntelligenceService {
 
         Map<String, List<Map<String, Object>>> weighingsByAnimal = new HashMap<>();
         for (Map<String, Object> w : weighingsList) {
-            weighingsByAnimal.computeIfAbsent((String) w.get("animal_id"), k -> new ArrayList<>()).add(w);
+            weighingsByAnimal.computeIfAbsent(java.util.Objects.toString(w.get("animal_id"), null), k -> new ArrayList<>()).add(w);
         }
 
         List<Map<String, Object>> projections = new ArrayList<>();
@@ -65,7 +65,7 @@ public class IntelligenceService {
 
         for (Map<String, Object> r : animals) {
             Map<String, Object> item = new HashMap<>(r);
-            String animalId = (String) r.get("id");
+            String animalId = java.util.Objects.toString(r.get("id"), null);
             double currentWeight = ((Number) r.get("weight_kg")).doubleValue();
             double targetWeight = ((Number) r.get("target_weight_kg")).doubleValue();
             double kgRemaining = Math.max(0.0, targetWeight - currentWeight);
@@ -375,7 +375,7 @@ public class IntelligenceService {
 
         Map<String, List<Map<String, Object>>> batchesByPaddock = new HashMap<>();
         for (Map<String, Object> b : allBatches) {
-            String pid = (String) b.get("paddock_id");
+            String pid = java.util.Objects.toString(b.get("paddock_id"), null);
             if (pid != null) {
                 batchesByPaddock.computeIfAbsent(pid, k -> new ArrayList<>()).add(b);
             }
@@ -386,7 +386,7 @@ public class IntelligenceService {
 
         for (Map<String, Object> r : rawPaddocks) {
             Map<String, Object> p = new HashMap<>(r);
-            String paddockId = (String) r.get("id");
+            String paddockId = java.util.Objects.toString(r.get("id"), null);
             double ha = r.get("hectares") != null ? ((Number) r.get("hectares")).doubleValue() : 1.0;
 
             String forageType = r.get("forage_type") != null ? String.valueOf(r.get("forage_type")) : "campo_natural";

@@ -178,10 +178,10 @@ public class EconomicsService {
 
         jdbcClient.sql("""
             INSERT INTO market_prices (category_name, price_per_kg, updated_at)
-            VALUES (?, ?, datetime('now', 'localtime'))
+            VALUES (?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(category_name) DO UPDATE SET
                 price_per_kg = excluded.price_per_kg,
-                updated_at = datetime('now', 'localtime')
+                updated_at = CURRENT_TIMESTAMP
         """).params(categoryName.trim(), dto.price_per_kg()).update();
 
         return Map.of("status", "success", "category_name", categoryName, "price_per_kg", dto.price_per_kg());
@@ -213,7 +213,7 @@ public class EconomicsService {
 
         for (Map<String, Object> b : batches) {
             Map<String, Object> item = new HashMap<>(b);
-            String batchId = (String) b.get("id");
+            String batchId = java.util.Objects.toString(b.get("id"), null);
             long heads = ((Number) b.get("head_count")).longValue();
             double avgWeight = ((Number) b.get("average_weight_kg")).doubleValue();
             String cat = (String) b.get("category_name");

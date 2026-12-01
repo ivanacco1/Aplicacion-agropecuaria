@@ -127,13 +127,13 @@ public class AnimalService {
         String todayStr = today.toString();
 
         List<String> animalIds = rows.stream()
-            .map(r -> (String) r.get("id"))
+            .map(r -> java.util.Objects.toString(r.get("id"), null))
             .filter(id -> id != null && !id.isBlank())
             .distinct()
             .toList();
 
         List<String> batchIds = rows.stream()
-            .map(r -> (String) r.get("batch_id"))
+            .map(r -> java.util.Objects.toString(r.get("batch_id"), null))
             .filter(id -> id != null && !id.isBlank())
             .distinct()
             .toList();
@@ -151,7 +151,7 @@ public class AnimalService {
                 weighQuery.param(aid);
             }
             for (Map<String, Object> w : weighQuery.query().listOfRows()) {
-                String aid = (String) w.get("animal_id");
+                String aid = java.util.Objects.toString(w.get("animal_id"), null);
                 weighingsByAnimal.computeIfAbsent(aid, k -> new ArrayList<>()).add(w);
             }
         }
@@ -171,7 +171,7 @@ public class AnimalService {
             }
             bwQuery.param(todayStr);
             for (Map<String, Object> bw : bwQuery.query().listOfRows()) {
-                String bid = (String) bw.get("batch_id");
+                String bid = java.util.Objects.toString(bw.get("batch_id"), null);
                 batchWithdrawals.putIfAbsent(bid, bw);
             }
         }
@@ -192,7 +192,7 @@ public class AnimalService {
                 }
                 iwQuery.param(todayStr);
                 for (Map<String, Object> iw : iwQuery.query().listOfRows()) {
-                    String aid = (String) iw.get("animal_id");
+                    String aid = java.util.Objects.toString(iw.get("animal_id"), null);
                     indWithdrawals.putIfAbsent(aid, iw);
                 }
             } catch (Exception ignored) {
@@ -203,8 +203,8 @@ public class AnimalService {
         List<Map<String, Object>> result = new ArrayList<>(rows.size());
         for (Map<String, Object> r : rows) {
             Map<String, Object> animal = new HashMap<>(r);
-            String animalId = (String) r.get("id");
-            String batchId = (String) r.get("batch_id");
+            String animalId = java.util.Objects.toString(r.get("id"), null);
+            String batchId = java.util.Objects.toString(r.get("batch_id"), null);
 
             applyWithdrawal(animal, batchWithdrawals.get(batchId), indWithdrawals.get(animalId), today);
             List<Map<String, Object>> animalWeighings = weighingsByAnimal.getOrDefault(animalId, Collections.emptyList());
@@ -300,8 +300,8 @@ public class AnimalService {
         }
 
         Map<String, Object> animal = new HashMap<>(animalOpt.get());
-        String animalId = (String) animal.get("id");
-        String batchId = (String) animal.get("batch_id");
+        String animalId = java.util.Objects.toString(animal.get("id"), null);
+        String batchId = java.util.Objects.toString(animal.get("batch_id"), null);
         LocalDate today = LocalDate.now();
 
         // 1. Historial de Pesajes y Eventos individuales
@@ -768,7 +768,7 @@ public class AnimalService {
                     mother_id = COALESCE(?, mother_id),
                     father_id = COALESCE(?, father_id),
                     pregnancy_stage = COALESCE(?, pregnancy_stage),
-                    updated_at = datetime('now', 'localtime')
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             """).params(repro, dto.insemination_date(), dto.expected_calving_date(), dto.slaughter_target_date(),
                     targetWeight, dto.mother_id(), dto.father_id(), dto.pregnancy_stage(), animalId).update();
@@ -780,7 +780,7 @@ public class AnimalService {
                     expected_calving_date = ?,
                     slaughter_target_date = ?,
                     target_weight_kg = COALESCE(?, target_weight_kg, 420.0),
-                    updated_at = datetime('now', 'localtime')
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             """).params(repro, dto.insemination_date(), dto.expected_calving_date(), dto.slaughter_target_date(), targetWeight, animalId).update();
         }
@@ -821,7 +821,7 @@ public class AnimalService {
             LIMIT 1
         """).param(animalId).query().listOfRows().stream().findFirst();
 
-        int updated = jdbcClient.sql("UPDATE individual_animals SET weight_kg = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
+        int updated = jdbcClient.sql("UPDATE individual_animals SET weight_kg = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                 .params(dto.weight_kg(), animalId)
                 .update();
 
@@ -992,10 +992,10 @@ public class AnimalService {
                         .stream().findFirst();
 
                 if (aOpt.isPresent()) {
-                    String batchId = (String) aOpt.get().get("batch_id");
-                    String tag = (String) aOpt.get().get("tag_number");
+                    String batchId = aOpt.get().get("batch_id") != null ? aOpt.get().get("batch_id").toString() : null;
+                    String tag = aOpt.get().get("tag_number") != null ? aOpt.get().get("tag_number").toString() : null;
                     if (batchId != null) {
-                        jdbcClient.sql("UPDATE livestock_batches SET head_count = MAX(0, head_count - 1), updated_at = datetime('now', 'localtime') WHERE id = ?")
+                        jdbcClient.sql("UPDATE livestock_batches SET head_count = CASE WHEN head_count > 1 THEN head_count - 1 ELSE 0 END, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                                 .param(batchId)
                                 .update();
 

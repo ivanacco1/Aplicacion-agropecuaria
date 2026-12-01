@@ -87,35 +87,35 @@ public class AuthService {
 
     @PostConstruct
     public void initSchemaAndSeedUsers() {
-        if (datasourceUrl == null || !datasourceUrl.toLowerCase().startsWith("jdbc:sqlite:")) {
-            return;
-        }
+        boolean isSqlite = datasourceUrl != null && datasourceUrl.toLowerCase().startsWith("jdbc:sqlite:");
         try {
-            // 1. Crear tablas de Usuarios y Refresh Tokens si no existen
-            jdbcClient.sql("""
-                CREATE TABLE IF NOT EXISTS users (
-                    id TEXT PRIMARY KEY,
-                    email TEXT UNIQUE NOT NULL,
-                    password_hash TEXT NOT NULL,
-                    full_name TEXT NOT NULL,
-                    role TEXT NOT NULL DEFAULT 'VIEWER',
-                    active INTEGER DEFAULT 1,
-                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
-                );
-            """).update();
+            if (isSqlite) {
+                // 1. Crear tablas de Usuarios y Refresh Tokens si no existen (en PostgreSQL las gestiona migration-postgres.sql)
+                jdbcClient.sql("""
+                    CREATE TABLE IF NOT EXISTS users (
+                        id TEXT PRIMARY KEY,
+                        email TEXT UNIQUE NOT NULL,
+                        password_hash TEXT NOT NULL,
+                        full_name TEXT NOT NULL,
+                        role TEXT NOT NULL DEFAULT 'VIEWER',
+                        active INTEGER DEFAULT 1,
+                        created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                    );
+                """).update();
 
-            jdbcClient.sql("""
-                CREATE TABLE IF NOT EXISTS refresh_tokens (
-                    id TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    token_hash TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
-                    revoked INTEGER DEFAULT 0,
-                    created_at TEXT DEFAULT (datetime('now', 'localtime'))
-                );
-            """).update();
+                jdbcClient.sql("""
+                    CREATE TABLE IF NOT EXISTS refresh_tokens (
+                        id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                        token_hash TEXT NOT NULL,
+                        expires_at TEXT NOT NULL,
+                        revoked INTEGER DEFAULT 0,
+                        created_at TEXT DEFAULT (datetime('now', 'localtime'))
+                    );
+                """).update();
+            }
 
-            // 2. Sembrar Usuarios de demostración únicamente si security.seed-demo-users=true (perfil dev)
+            // 2. Sembrar Usuarios de demostración si security.seed-demo-users=true
             if (seedDemoUsers) {
                 long userCount = jdbcClient.sql("SELECT COUNT(*) FROM users").query(Long.class).single();
                 if (userCount == 0) {
@@ -124,25 +124,25 @@ public class AuthService {
                     // OWNER (Dueño / Administrador general)
                     jdbcClient.sql("""
                         INSERT INTO users (id, email, password_hash, full_name, role, active)
-                        VALUES (?, ?, ?, ?, ?, 1)
+                        VALUES (?, ?, ?, ?, ?, TRUE)
                     """).params(UUID.randomUUID().toString(), "owner@agrostock.com", defaultPassHash, "Juan Pedro Hernandez (Dueño)", "OWNER").update();
 
                     // VET (Veterinario de Campo)
                     jdbcClient.sql("""
                         INSERT INTO users (id, email, password_hash, full_name, role, active)
-                        VALUES (?, ?, ?, ?, ?, 1)
+                        VALUES (?, ?, ?, ?, ?, TRUE)
                     """).params(UUID.randomUUID().toString(), "vet@agrostock.com", defaultPassHash, "Dra. Sofía Martínez (Veterinaria)", "VET").update();
 
                     // FOREMAN (Capataz de Manga)
                     jdbcClient.sql("""
                         INSERT INTO users (id, email, password_hash, full_name, role, active)
-                        VALUES (?, ?, ?, ?, ?, 1)
+                        VALUES (?, ?, ?, ?, ?, TRUE)
                     """).params(UUID.randomUUID().toString(), "capataz@agrostock.com", defaultPassHash, "Esteban Benítez (Capataz)", "FOREMAN").update();
 
                     // VIEWER (Inversor / Auditor)
                     jdbcClient.sql("""
                         INSERT INTO users (id, email, password_hash, full_name, role, active)
-                        VALUES (?, ?, ?, ?, ?, 1)
+                        VALUES (?, ?, ?, ?, ?, TRUE)
                     """).params(UUID.randomUUID().toString(), "inversor@agrostock.com", defaultPassHash, "Grupo Inversor Pampa Sur", "VIEWER").update();
                 }
             }
@@ -158,7 +158,7 @@ public class AuthService {
         String passwordHash,
         String fullName,
         String role,
-        int active
+        boolean active
     ) {}
 
     public AuthResponse login(LoginRequest request, HttpServletResponse response) {
@@ -216,7 +216,7 @@ public class AuthService {
                 rs.getString("password_hash"),
                 rs.getString("full_name"),
                 rs.getString("role"),
-                rs.getInt("active")
+                rs.getBoolean("active")
             ))
             .optional();
 
@@ -234,7 +234,7 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales de acceso inválidas");
         }
 
-        if (user.active() != 1) {
+        if (!user.active()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La cuenta de usuario se encuentra suspendida o inactiva");
         }
 
@@ -271,7 +271,7 @@ public class AuthService {
         );
     }
 
-    private record RefreshTokenRow(String userId, String expiresAt, int revoked) {}
+    private record RefreshTokenRow(String userId, String expiresAt, boolean revoked) {}
 
     public AuthResponse refreshToken(HttpServletRequest request, HttpServletResponse response) {
         String clientIp = resolveRequestClientIp();
@@ -297,7 +297,7 @@ public class AuthService {
             .query((rs, rowNum) -> new RefreshTokenRow(
                 rs.getString("user_id"),
                 rs.getString("expires_at"),
-                rs.getInt("revoked")
+                rs.getBoolean("revoked")
             ))
             .optional();
 
@@ -306,18 +306,18 @@ public class AuthService {
         }
 
         RefreshTokenRow tokenRow = tokenRowOpt.get();
-        if (tokenRow.revoked() != 0) {
+        if (tokenRow.revoked()) {
             // Detección de reuso: revocar todas las sesiones del usuario comprometido
             log.warn("Posible reuso de Refresh Token revocado para user_id={}. Revocando todas las sesiones.", tokenRow.userId());
-            jdbcClient.sql("UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?")
+            jdbcClient.sql("UPDATE refresh_tokens SET revoked = TRUE WHERE user_id = ?")
                 .params(tokenRow.userId())
                 .update();
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh Token revocado; sesiones cerradas por seguridad");
         }
 
         try {
-            if (Instant.parse(tokenRow.expiresAt()).isBefore(Instant.now())) {
-                jdbcClient.sql("UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?")
+            if (parseTimestamp(tokenRow.expiresAt()).isBefore(Instant.now())) {
+                jdbcClient.sql("UPDATE refresh_tokens SET revoked = TRUE WHERE token_hash = ?")
                     .params(tokenHash)
                     .update();
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh Token expirado");
@@ -342,11 +342,11 @@ public class AuthService {
                 rs.getString("password_hash"),
                 rs.getString("full_name"),
                 rs.getString("role"),
-                rs.getInt("active")
+                rs.getBoolean("active")
             ))
             .optional();
 
-        if (userOptional.isEmpty() || userOptional.get().active() != 1) {
+        if (userOptional.isEmpty() || !userOptional.get().active()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no encontrado o dado de baja");
         }
 
@@ -364,7 +364,7 @@ public class AuthService {
         String newAccessToken = jwtTokenProvider.generateAccessToken(principal);
         String newRefreshToken = jwtTokenProvider.generateRefreshToken(principal);
 
-        jdbcClient.sql("UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?")
+        jdbcClient.sql("UPDATE refresh_tokens SET revoked = TRUE WHERE token_hash = ?")
             .params(tokenHash)
             .update();
         persistRefreshToken(userId, newRefreshToken);
@@ -416,7 +416,7 @@ public class AuthService {
                 rs.getString("email"),
                 rs.getString("full_name"),
                 rs.getString("role"),
-                rs.getInt("active") == 1
+                rs.getBoolean("active")
             ))
             .optional();
 
@@ -429,8 +429,20 @@ public class AuthService {
             .toString();
         jdbcClient.sql("""
             INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, revoked)
-            VALUES (?, ?, ?, ?, 0)
+            VALUES (?, ?, ?, ?, FALSE)
         """).params(UUID.randomUUID().toString(), userId.toString(), hashToken(refreshToken), expiresAt).update();
+    }
+
+    private static Instant parseTimestamp(String raw) {
+        try {
+            return Instant.parse(raw);
+        } catch (Exception ignored) {
+            String normalized = raw.trim().replace(' ', 'T');
+            if (normalized.matches(".*[+-]\\d{2}$")) {
+                normalized = normalized + ":00";
+            }
+            return java.time.OffsetDateTime.parse(normalized).toInstant();
+        }
     }
 
     private String hashToken(String token) {
