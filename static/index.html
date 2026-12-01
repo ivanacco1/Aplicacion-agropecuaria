@@ -1790,8 +1790,8 @@
           <!-- 2. Medicamento -->
           <div>
             <label class="block text-sm font-black text-slate-700 mb-1">2. ¿Qué medicamento o vacuna vas a poner?</label>
-            <select id="healthSupplySelect" onchange="onHealthSupplySelect()" required class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-bold outline-none focus:border-emerald-600">
-            </select>
+            <input type="text" id="healthSupplyInput" list="healthSupplyOptions" oninput="onHealthSupplySelect()" onchange="onHealthSupplySelect()" required autocomplete="off" placeholder="Escribí o elegí un medicamento o vacuna..." class="w-full p-3.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-bold outline-none focus:border-emerald-600">
+            <datalist id="healthSupplyOptions"></datalist>
           </div>
 
           <!-- Cantidad y Dosis -->

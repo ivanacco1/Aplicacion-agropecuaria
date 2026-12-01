@@ -297,11 +297,11 @@ export function populateFormSelects() {
     hBatch.innerHTML = state.batches.map(b => `<option value="${b.id}" data-heads="${b.head_count}">${b.name} (${b.head_count} cab)</option>`).join('');
     onHealthBatchSelect();
   }
-  const hSupply = document.getElementById('healthSupplySelect');
-  if (hSupply && state.supplies) {
+  const hSupplyList = document.getElementById('healthSupplyOptions');
+  if (hSupplyList && state.supplies) {
     const pharmaSupplies = state.supplies.filter(s => s.supply_type === 'medicamento' || s.supply_type === 'vacuna');
-    hSupply.innerHTML = pharmaSupplies.map(s => `
-      <option value="${s.id}" data-unit="${s.unit_of_measure}" data-withdrawal="${s.withdrawal_days}">${s.name} (${s.withdrawal_days}d carencia)</option>
+    hSupplyList.innerHTML = pharmaSupplies.map(s => `
+      <option value="${s.name}">${s.withdrawal_days || 0}d carencia</option>
     `).join('');
     onHealthSupplySelect();
   }

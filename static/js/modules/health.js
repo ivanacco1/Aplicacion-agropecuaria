@@ -243,13 +243,29 @@ export function onHealthBatchSelect() {
   calculateHealthConsumption();
 }
 
+function findMatchedHealthSupply() {
+  const input = document.getElementById('healthSupplyInput');
+  const typedName = input ? input.value.trim().toLowerCase() : '';
+  if (!typedName || !Array.isArray(state.supplies)) return null;
+  const pharma = state.supplies.filter(s => s.supply_type === 'medicamento' || s.supply_type === 'vacuna');
+  return pharma.find(s => (s.name || '').trim().toLowerCase() === typedName)
+    || state.supplies.find(s => (s.name || '').trim().toLowerCase() === typedName)
+    || null;
+}
+
 export function onHealthSupplySelect() {
-  const sel = document.getElementById('healthSupplySelect');
-  if (!sel || !sel.selectedOptions[0]) return;
-  const withdrawal = sel.selectedOptions[0].getAttribute('data-withdrawal');
+  const input = document.getElementById('healthSupplyInput');
   const preview = document.getElementById('healthWithdrawalText');
   if (preview) {
-    preview.textContent = `${withdrawal} días de espera`;
+    const typedName = input ? input.value.trim() : '';
+    const matched = findMatchedHealthSupply();
+    if (!typedName) {
+      preview.textContent = '-';
+    } else if (matched) {
+      preview.textContent = `${matched.withdrawal_days || 0} días de espera`;
+    } else {
+      preview.textContent = '0 días de espera (nuevo)';
+    }
   }
   calculateHealthConsumption();
 }
@@ -259,8 +275,8 @@ export function calculateHealthConsumption() {
   const dose = parseFloat(document.getElementById('healthDosePerHead')?.value) || 0;
   const total = (heads * dose).toFixed(1);
 
-  const sel = document.getElementById('healthSupplySelect');
-  const unit = sel && sel.selectedOptions[0] ? sel.selectedOptions[0].getAttribute('data-unit') : 'ml';
+  const matched = findMatchedHealthSupply();
+  const unit = matched && matched.unit_of_measure ? matched.unit_of_measure : 'ml';
   const display = document.getElementById('healthTotalDisplay');
   if (display) display.textContent = `${total} ${unit}`;
 }
@@ -269,7 +285,14 @@ export async function submitHealthEvent(e, refreshCallback, switchTabCallback) {
   if (e && typeof e.preventDefault === 'function') e.preventDefault();
 
   const batchId = document.getElementById('healthBatchSelect').value;
-  const supplyId = document.getElementById('healthSupplySelect').value;
+  const supplyInput = document.getElementById('healthSupplyInput');
+  const supplyName = supplyInput ? supplyInput.value.trim() : '';
+  if (!supplyName) {
+    showToast('Escribí o seleccioná un medicamento o vacuna', 'error');
+    return;
+  }
+
+  const matched = findMatchedHealthSupply();
   const heads = parseInt(document.getElementById('healthHeadsTreated').value, 10);
   const dose = parseFloat(document.getElementById('healthDosePerHead').value);
   const whId = document.getElementById('healthWarehouseSelect').value;
@@ -278,15 +301,17 @@ export async function submitHealthEvent(e, refreshCallback, switchTabCallback) {
   try {
     await healthApi.recordEvent({
       batch_id: batchId,
-      supply_id: supplyId,
+      supply_id: matched ? matched.id : null,
+      supply_name: supplyName,
       heads_treated: heads,
       dose_per_head: dose,
       warehouse_id: whId,
       operator_name: operator
     });
 
+    if (supplyInput) supplyInput.value = '';
     sounds.playPositiveChime();
-    showToast('Tratamiento guardado y stock descontado', 'success');
+    showToast('Tratamiento guardado', 'success');
     if (typeof refreshCallback === 'function') await refreshCallback();
     if (typeof switchTabCallback === 'function') switchTabCallback('tratamientos');
   } catch (err) {

@@ -37,6 +37,7 @@ class HealthServiceTest {
             CREATE TABLE supplies (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
+                supply_type TEXT DEFAULT 'medicamento',
                 withdrawal_days INTEGER DEFAULT 0,
                 unit_of_measure TEXT NOT NULL
             )
@@ -166,5 +167,52 @@ class HealthServiceTest {
         );
 
         assertThrows(ResponseStatusException.class, () -> healthService.recordTreatment(dto));
+    }
+
+    @Test
+    @DisplayName("Debe permitir registrar tratamiento escribiendo un medicamento nuevo que no existe en BD")
+    void testRecordTreatment_CustomSupplyName() {
+        HealthEventCreate dto = new HealthEventCreate(
+                "batch-1",
+                null,
+                "Penicilina G 5M",
+                15,
+                4.0,
+                "wh-1",
+                "Dr. Veterinario",
+                "Aplicación directa"
+        );
+
+        Map<String, Object> result = healthService.recordTreatment(dto);
+        assertEquals("success", result.get("status"));
+        assertEquals(60.0, ((Number) result.get("total_consumed")).doubleValue());
+        assertEquals(0, ((Number) result.get("days_of_withdrawal")).intValue());
+
+        List<Map<String, Object>> events = healthService.getAllHealthEvents();
+        assertEquals(1, events.size());
+        assertEquals("Penicilina G 5M", events.get(0).get("supply_name"));
+    }
+
+    @Test
+    @DisplayName("Debe reutilizar medicamento existente si se escribe su nombre")
+    void testRecordTreatment_ExistingSupplyByName() {
+        HealthEventCreate dto = new HealthEventCreate(
+                "batch-1",
+                "",
+                "ivermectina 1%",
+                10,
+                5.0,
+                "wh-1",
+                "Dr. Veterinario",
+                "Por nombre"
+        );
+
+        Map<String, Object> result = healthService.recordTreatment(dto);
+        assertEquals("success", result.get("status"));
+        assertEquals(35, ((Number) result.get("days_of_withdrawal")).intValue());
+
+        Double remainingStock = jdbcClient.sql("SELECT current_quantity FROM supply_stocks WHERE id = 'stock-1'")
+                .query(Double.class).single();
+        assertEquals(450.0, remainingStock);
     }
 }

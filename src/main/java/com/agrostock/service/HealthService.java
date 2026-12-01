@@ -55,17 +55,43 @@ public class HealthService {
     }
 
     public Map<String, Object> recordTreatment(HealthEventCreate he) {
-        Optional<Map<String, Object>> supplyOpt = jdbcClient.sql("SELECT name, withdrawal_days, unit_of_measure FROM supplies WHERE id = ?")
-                .param(he.supply_id())
-                .query()
-                .listOfRows()
-                .stream().findFirst();
+        String resolvedSupplyId = null;
+        int withdrawalDays = 0;
 
-        if (supplyOpt.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Medicamento no encontrado");
+        if (he.supply_id() != null && !he.supply_id().isBlank()) {
+            Optional<Map<String, Object>> supplyOpt = jdbcClient.sql("SELECT id, name, withdrawal_days, unit_of_measure FROM supplies WHERE id = ?")
+                    .param(he.supply_id())
+                    .query()
+                    .listOfRows()
+                    .stream().findFirst();
+
+            if (supplyOpt.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Medicamento no encontrado");
+            }
+            resolvedSupplyId = (String) supplyOpt.get().get("id");
+            withdrawalDays = supplyOpt.get().get("withdrawal_days") != null ? ((Number) supplyOpt.get().get("withdrawal_days")).intValue() : 0;
+        } else if (he.supply_name() != null && !he.supply_name().isBlank()) {
+            String trimmedName = he.supply_name().trim();
+            Optional<Map<String, Object>> existingOpt = jdbcClient.sql("SELECT id, withdrawal_days FROM supplies WHERE LOWER(TRIM(name)) = LOWER(?)")
+                    .param(trimmedName)
+                    .query()
+                    .listOfRows()
+                    .stream().findFirst();
+
+            if (existingOpt.isPresent()) {
+                resolvedSupplyId = (String) existingOpt.get().get("id");
+                withdrawalDays = existingOpt.get().get("withdrawal_days") != null ? ((Number) existingOpt.get().get("withdrawal_days")).intValue() : 0;
+            } else {
+                resolvedSupplyId = UUID.randomUUID().toString();
+                jdbcClient.sql("""
+                    INSERT INTO supplies (id, name, supply_type, unit_of_measure, withdrawal_days)
+                    VALUES (?, ?, 'medicamento', 'ml', 0)
+                """).params(resolvedSupplyId, trimmedName).update();
+            }
+        } else {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debe indicar un medicamento o vacuna");
         }
 
-        int withdrawalDays = supplyOpt.get().get("withdrawal_days") != null ? ((Number) supplyOpt.get().get("withdrawal_days")).intValue() : 0;
         double totalConsumed = Math.round(he.heads_treated() * he.dose_per_head() * 100.0) / 100.0;
         LocalDate appDate = LocalDate.now();
         String endDateStr = appDate.plusDays(withdrawalDays).toString();
@@ -73,7 +99,7 @@ public class HealthService {
         // Descontar del depósito si se especificó
         if (he.warehouse_id() != null && !he.warehouse_id().isBlank()) {
             Optional<Map<String, Object>> stockOpt = jdbcClient.sql("SELECT id, current_quantity FROM supply_stocks WHERE warehouse_id = ? AND supply_id = ?")
-                    .params(he.warehouse_id(), he.supply_id())
+                    .params(he.warehouse_id(), resolvedSupplyId)
                     .query()
                     .listOfRows()
                     .stream().findFirst();
@@ -88,7 +114,7 @@ public class HealthService {
                     jdbcClient.sql("""
                         INSERT INTO supply_movements (id, warehouse_id, supply_id, movement_type, quantity, notes)
                         VALUES (?, ?, ?, 'consumo_animal', ?, ?)
-                    """).params(UUID.randomUUID().toString(), he.warehouse_id(), he.supply_id(), -totalConsumed, "Aplicación sanitaria a lote")
+                    """).params(UUID.randomUUID().toString(), he.warehouse_id(), resolvedSupplyId, -totalConsumed, "Aplicación sanitaria a lote")
                         .update();
                 }
             }
@@ -102,7 +128,7 @@ public class HealthService {
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """).params(
-            eventId, he.batch_id(), he.supply_id(), he.heads_treated(), he.dose_per_head(),
+            eventId, he.batch_id(), resolvedSupplyId, he.heads_treated(), he.dose_per_head(),
             totalConsumed, appDate.toString(), endDateStr, he.operator_name(), he.notes()
         ).update();
 
