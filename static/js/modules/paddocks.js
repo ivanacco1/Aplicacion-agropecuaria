@@ -515,13 +515,19 @@ export async function submitNewPaddock(refreshCallback) {
     return;
   }
   try {
-    await paddocksApi.create({ name, hectares: ha, forage_type, estimated_biomass_kg_dm_ha });
+    const created = await paddocksApi.create({ name, hectares: ha, forage_type, estimated_biomass_kg_dm_ha });
+    const nameEl = document.getElementById('newPaddockName');
+    const haEl = document.getElementById('newPaddockHectares');
+    if (nameEl) nameEl.value = '';
+    if (haEl) haEl.value = '';
     closeModal('newPaddockModal');
     sounds.playPositiveChime();
     showToast('Potrero creado', 'success');
-    if (typeof refreshCallback === 'function') refreshCallback();
-  } catch {
-    showToast('Error al crear el potrero', 'error');
+    if (typeof refreshCallback === 'function') await refreshCallback();
+    const sel = document.getElementById('newBatchPaddock');
+    if (sel && created?.id) sel.value = created.id;
+  } catch (err) {
+    showToast(err?.message || 'Error al crear el potrero', 'error');
   }
 }
 
