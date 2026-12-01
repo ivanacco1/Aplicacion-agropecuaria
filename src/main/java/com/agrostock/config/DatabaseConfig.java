@@ -62,7 +62,27 @@ public class DatabaseConfig {
         boolean isSqlite = datasourceUrl != null && datasourceUrl.toLowerCase().startsWith("jdbc:sqlite:");
 
         if (!isSqlite) {
-            // En producción PostgreSQL el esquema y políticas RLS se gestionan vía migration-postgres.sql / migraciones
+            // En PostgreSQL el esquema se gestiona vía migration-postgres.sql;
+            // si la tabla de categorías está vacía, sembramos los tipos estándar por defecto.
+            try {
+                long catCount = client.sql("SELECT COUNT(*) FROM livestock_categories").query(Long.class).single();
+                if (catCount == 0) {
+                    Map.of(
+                        "Vaca de Cría", "Hembra adulta en producción",
+                        "Vaquillona", "Hembra joven para entore/reposición",
+                        "Novillito", "Macho castrado joven en recría/invernada",
+                        "Novillo", "Macho castrado adulto en terminación",
+                        "Ternero", "Macho al pie o destete reciente",
+                        "Ternera", "Hembra al pie o destete reciente",
+                        "Toro", "Macho reproductor"
+                    ).forEach((name, desc) ->
+                        client.sql("INSERT INTO livestock_categories (id, name, description) VALUES (?, ?, ?) ON CONFLICT (name) DO NOTHING")
+                              .params(UUID.randomUUID().toString(), name, desc).update()
+                    );
+                }
+            } catch (Exception e) {
+                log.warn("Aviso al verificar categorías iniciales en PostgreSQL: {}", e.getMessage());
+            }
             return client;
         }
 

@@ -4,6 +4,7 @@ import com.agrostock.dto.BatchCreate;
 import com.agrostock.dto.BatchMovementRequest;
 import com.agrostock.dto.BatchReclassifyRequest;
 import com.agrostock.dto.BatchUpdate;
+import com.agrostock.dto.CategoryRequest;
 import com.agrostock.dto.CollectiveWeighingRequest;
 import com.agrostock.dto.PaddockCreate;
 import com.agrostock.dto.PaddockGeometryUpdate;
@@ -98,6 +99,21 @@ public class LivestockController {
     @GetMapping("/categories")
     public List<Map<String, Object>> getCategories() {
         return livestockService.getAllCategories();
+    }
+
+    @PostMapping("/categories")
+    public Map<String, Object> createCategory(@RequestBody CategoryRequest dto) {
+        return livestockService.createCategory(dto);
+    }
+
+    @PutMapping("/categories/{id}")
+    public Map<String, Object> updateCategory(@PathVariable String id, @RequestBody CategoryRequest dto) {
+        return livestockService.updateCategory(id, dto);
+    }
+
+    @DeleteMapping("/categories/{id}")
+    public Map<String, Object> deleteCategory(@PathVariable String id) {
+        return livestockService.deleteCategory(id);
     }
 
     @GetMapping("/warehouses")

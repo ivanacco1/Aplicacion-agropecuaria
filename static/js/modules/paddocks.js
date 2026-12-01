@@ -545,8 +545,8 @@ export async function submitNewBatch(refreshCallback) {
   const heads = parseInt(document.getElementById('newBatchHeadCount')?.value, 10);
   const physiological_state = document.getElementById('newBatchPhysState')?.value || 'general';
 
-  if (!name || !heads) {
-    showToast('Completa el nombre y la cantidad', 'error');
+  if (!name || !heads || !catId || !padId) {
+    showToast('Completa el nombre, tipo de animal, potrero y cantidad', 'error');
     return;
   }
 
@@ -565,6 +565,86 @@ export async function submitNewBatch(refreshCallback) {
     if (typeof refreshCallback === 'function') refreshCallback();
   } catch {
     showToast('Error al crear el lote', 'error');
+  }
+}
+
+export function openManageCategoriesModal() {
+  if (!['OWNER', 'FOREMAN'].includes(getActiveRole())) {
+    showToast('Acceso denegado: Tu rol no puede modificar tipos de animal', 'error');
+    return;
+  }
+  renderCategoriesManagerList();
+  openModal('manageCategoriesModal');
+}
+
+function renderCategoriesManagerList() {
+  const listEl = document.getElementById('categoriesManagerList');
+  if (!listEl) return;
+  const cats = state.categories || [];
+  if (cats.length === 0) {
+    listEl.innerHTML = '<p class="p-4 text-center text-xs text-slate-500">No hay tipos de animal cargados todavía.</p>';
+    return;
+  }
+  listEl.innerHTML = cats.map(c => {
+    const safeName = String(c.name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const jsName = String(c.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    return `
+      <div class="flex items-center justify-between px-3 py-2.5 gap-2">
+        <span class="font-bold text-sm text-slate-800 truncate">${safeName}</span>
+        <div class="flex items-center space-x-1.5 shrink-0">
+          <button type="button" onclick="renameCategoryItem('${c.id}', '${jsName}')" class="px-2 py-1 text-xs font-bold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100">Editar</button>
+          <button type="button" onclick="deleteCategoryItem('${c.id}')" class="px-2 py-1 text-xs font-bold bg-rose-50 border border-rose-200 rounded-lg text-rose-700 hover:bg-rose-100">Eliminar</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+export async function submitNewCategory(refreshSelectsCallback) {
+  const input = document.getElementById('newCategoryNameInput');
+  const name = input?.value.trim();
+  if (!name) {
+    showToast('Escribe el nombre del tipo de animal', 'error');
+    return;
+  }
+  try {
+    const created = await categoriesApi.create({ name });
+    if (input) input.value = '';
+    state.categories = await categoriesApi.getAll();
+    if (typeof refreshSelectsCallback === 'function') refreshSelectsCallback();
+    const sel = document.getElementById('newBatchCategory');
+    if (sel && created?.id) sel.value = created.id;
+    renderCategoriesManagerList();
+    showToast('Tipo de animal agregado', 'success');
+  } catch (err) {
+    showToast(err?.message || 'Error al agregar tipo de animal', 'error');
+  }
+}
+
+export async function renameCategoryItem(id, currentName, refreshSelectsCallback) {
+  const newName = window.prompt('Nuevo nombre para el tipo de animal:', currentName || '');
+  if (!newName || !newName.trim() || newName.trim() === currentName) return;
+  try {
+    await categoriesApi.update(id, { name: newName.trim() });
+    state.categories = await categoriesApi.getAll();
+    if (typeof refreshSelectsCallback === 'function') refreshSelectsCallback();
+    renderCategoriesManagerList();
+    showToast('Tipo de animal actualizado', 'success');
+  } catch (err) {
+    showToast(err?.message || 'Error al renombrar tipo de animal', 'error');
+  }
+}
+
+export async function deleteCategoryItem(id, refreshSelectsCallback) {
+  if (!window.confirm('¿Eliminar este tipo de animal?')) return;
+  try {
+    await categoriesApi.delete(id);
+    state.categories = await categoriesApi.getAll();
+    if (typeof refreshSelectsCallback === 'function') refreshSelectsCallback();
+    renderCategoriesManagerList();
+    showToast('Tipo de animal eliminado', 'success');
+  } catch (err) {
+    showToast(err?.message || 'No se puede eliminar (puede estar en uso)', 'error');
   }
 }
 

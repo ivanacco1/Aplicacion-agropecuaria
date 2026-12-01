@@ -169,7 +169,11 @@ import {
   openEditBatchModal,
   submitEditBatch,
   openDeleteBatchModal,
-  confirmDeleteBatch
+  confirmDeleteBatch,
+  openManageCategoriesModal,
+  submitNewCategory,
+  renameCategoryItem,
+  deleteCategoryItem
 } from './modules/paddocks.js';
 
 import {
@@ -481,6 +485,10 @@ Object.assign(window, {
   submitNewPaddock: () => submitNewPaddock(refreshData),
   openNewBatchModal,
   submitNewBatch: () => submitNewBatch(refreshData),
+  openManageCategoriesModal,
+  submitNewCategory: () => submitNewCategory(populateFormSelects),
+  renameCategoryItem: (id, name) => renameCategoryItem(id, name, populateFormSelects),
+  deleteCategoryItem: (id) => deleteCategoryItem(id, populateFormSelects),
   openEditBatchModal,
   submitEditBatch: () => submitEditBatch(refreshData),
   openDeleteBatchModal,

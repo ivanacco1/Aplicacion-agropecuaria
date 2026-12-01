@@ -4,6 +4,7 @@ import com.agrostock.dto.BatchCreate;
 import com.agrostock.dto.BatchMovementRequest;
 import com.agrostock.dto.BatchReclassifyRequest;
 import com.agrostock.dto.BatchUpdate;
+import com.agrostock.dto.CategoryRequest;
 import com.agrostock.dto.CollectiveWeighingRequest;
 import com.agrostock.dto.PaddockCreate;
 import com.agrostock.dto.PaddockGeometryUpdate;
@@ -722,6 +723,76 @@ public class LivestockService {
 
     public List<Map<String, Object>> getAllCategories() {
         return jdbcClient.sql("SELECT * FROM livestock_categories ORDER BY name ASC").query().listOfRows();
+    }
+
+    public Map<String, Object> createCategory(CategoryRequest dto) {
+        if (dto == null || dto.name() == null || dto.name().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El nombre del tipo de animal es obligatorio");
+        }
+        String cleanName = dto.name().trim();
+        String cleanDesc = (dto.description() != null && !dto.description().isBlank()) ? dto.description().trim() : null;
+
+        long existing = jdbcClient.sql("SELECT COUNT(*) FROM livestock_categories WHERE LOWER(name) = LOWER(?)")
+                .param(cleanName).query(Long.class).single();
+        if (existing > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un tipo de animal llamado '" + cleanName + "'");
+        }
+
+        String id = UUID.randomUUID().toString();
+        try {
+            jdbcClient.sql("INSERT INTO livestock_categories (id, name, description) VALUES (?, ?, ?)")
+                    .params(id, cleanName, cleanDesc).update();
+        } catch (Exception ex) {
+            // Compatibilidad con esquema SQLite local (sin columna description y con target_gender NOT NULL)
+            jdbcClient.sql("INSERT INTO livestock_categories (id, name, target_gender, average_weight_kg) VALUES (?, ?, 'mixto', 350.0)")
+                    .params(id, cleanName).update();
+        }
+        return Map.of("id", id, "name", cleanName, "status", "success");
+    }
+
+    public Map<String, Object> updateCategory(String id, CategoryRequest dto) {
+        if (dto == null || dto.name() == null || dto.name().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El nombre del tipo de animal es obligatorio");
+        }
+        String cleanName = dto.name().trim();
+        String cleanDesc = (dto.description() != null && !dto.description().isBlank()) ? dto.description().trim() : null;
+
+        long duplicate = jdbcClient.sql("SELECT COUNT(*) FROM livestock_categories WHERE LOWER(name) = LOWER(?) AND id <> ?")
+                .params(cleanName, id).query(Long.class).single();
+        if (duplicate > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe otro tipo de animal llamado '" + cleanName + "'");
+        }
+
+        int updated;
+        try {
+            updated = jdbcClient.sql("UPDATE livestock_categories SET name = ?, description = COALESCE(?, description) WHERE id = ?")
+                    .params(cleanName, cleanDesc, id).update();
+        } catch (Exception ex) {
+            updated = jdbcClient.sql("UPDATE livestock_categories SET name = ? WHERE id = ?")
+                    .params(cleanName, id).update();
+        }
+        if (updated == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Tipo de animal no encontrado");
+        }
+        return Map.of("id", id, "name", cleanName, "status", "success");
+    }
+
+    public Map<String, Object> deleteCategory(String id) {
+        long usedInBatches = jdbcClient.sql("SELECT COUNT(*) FROM livestock_batches WHERE category_id = ?")
+                .param(id).query(Long.class).single();
+        long usedInAnimals = jdbcClient.sql("SELECT COUNT(*) FROM individual_animals WHERE category_id = ?")
+                .param(id).query(Long.class).single();
+        if (usedInBatches > 0 || usedInAnimals > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede eliminar este tipo de animal porque está en uso por lotes o caravanas");
+        }
+
+        int deleted = jdbcClient.sql("DELETE FROM livestock_categories WHERE id = ?")
+                .param(id).update();
+        if (deleted == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Tipo de animal no encontrado");
+        }
+        return Map.of("id", id, "status", "deleted");
     }
 
     public List<Map<String, Object>> getAllWarehouses() {

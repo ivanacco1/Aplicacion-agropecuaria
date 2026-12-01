@@ -204,7 +204,18 @@ export const fieldOpsApi = {
 
 // ==================== CATEGORÍAS ====================
 export const categoriesApi = {
-  getAll: () => request('/api/categories')
+  getAll: () => request('/api/categories'),
+  create: (data) => request('/api/categories', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  update: (id, data) => request(`/api/categories/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data)
+  }),
+  delete: (id) => request(`/api/categories/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  })
 };
 
 // ==================== INSUMOS Y BODEGAS ====================

@@ -2829,12 +2829,18 @@
 
       <div class="grid grid-cols-2 gap-3">
         <div>
-          <label class="block text-xs font-bold text-slate-600 mb-1">Tipo de animal:</label>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-xs font-bold text-slate-600">Tipo de animal:</label>
+            <button type="button" onclick="openManageCategoriesModal()" class="text-[11px] font-bold text-emerald-600 hover:underline">+ Gestionar</button>
+          </div>
           <select id="newBatchCategory" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-bold">
           </select>
         </div>
         <div>
-          <label class="block text-xs font-bold text-slate-600 mb-1">¿En qué potrero está?:</label>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-xs font-bold text-slate-600">¿En qué potrero está?:</label>
+            <button type="button" onclick="openNewPaddockModal()" class="text-[11px] font-bold text-emerald-600 hover:underline">+ Nuevo</button>
+          </div>
           <select id="newBatchPaddock" class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl font-bold">
           </select>
         </div>
@@ -2861,6 +2867,28 @@
       <div class="flex space-x-3 pt-2">
         <button onclick="closeModal('newBatchModal')" class="flex-1 py-3.5 bg-slate-100 font-bold rounded-xl text-slate-700">Cancelar</button>
         <button onclick="submitNewBatch()" class="flex-1 py-3.5 bg-emerald-600 text-white font-black rounded-xl">Crear Lote</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Gestionar Tipos de Animal / Categorías -->
+  <div id="manageCategoriesModal" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-lg p-6 max-w-md w-full shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-black text-xl text-slate-900">Tipos de Animal</h3>
+        <button type="button" onclick="closeModal('manageCategoriesModal')" class="text-slate-400 hover:text-slate-700 font-bold text-lg">✕</button>
+      </div>
+
+      <div class="flex space-x-2">
+        <input type="text" id="newCategoryNameInput" placeholder="Ej: Vaca Angus, Novillo Pesado..." class="flex-1 p-3 bg-slate-50 border border-slate-300 rounded-xl font-bold text-sm">
+        <button type="button" onclick="submitNewCategory()" class="px-4 py-3 bg-emerald-600 text-white font-black rounded-xl text-sm whitespace-nowrap">Agregar</button>
+      </div>
+
+      <div id="categoriesManagerList" class="max-h-64 overflow-y-auto divide-y divide-slate-200 border border-slate-200 rounded-xl bg-slate-50">
+      </div>
+
+      <div class="pt-1">
+        <button type="button" onclick="closeModal('manageCategoriesModal')" class="w-full py-3 bg-slate-100 font-bold rounded-xl text-slate-700">Listo</button>
       </div>
     </div>
   </div>
