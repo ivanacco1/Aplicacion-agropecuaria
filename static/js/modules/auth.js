@@ -205,15 +205,46 @@ export async function logout(notifyServer = true) {
   openLoginModal();
 }
 
+function setLoginPasswordVisibility(visible) {
+  const passInput = document.getElementById('loginPasswordInput');
+  const toggleBtn = document.getElementById('toggleLoginPasswordBtn');
+  const eyeIcon = document.getElementById('loginPasswordEyeIcon');
+  const eyeOffIcon = document.getElementById('loginPasswordEyeOffIcon');
+
+  if (passInput) {
+    passInput.type = visible ? 'text' : 'password';
+  }
+  if (eyeIcon) {
+    eyeIcon.classList.toggle('hidden', visible);
+  }
+  if (eyeOffIcon) {
+    eyeOffIcon.classList.toggle('hidden', !visible);
+  }
+  if (toggleBtn) {
+    const label = visible ? 'Ocultar contraseña' : 'Mostrar contraseña';
+    toggleBtn.setAttribute('aria-label', label);
+    toggleBtn.setAttribute('title', label);
+    toggleBtn.setAttribute('aria-pressed', String(visible));
+  }
+}
+
+export function toggleLoginPasswordVisibility() {
+  const passInput = document.getElementById('loginPasswordInput');
+  if (!passInput) return;
+  setLoginPasswordVisibility(passInput.type === 'password');
+}
+
 export function openLoginModal() {
   const modal = document.getElementById('authLoginModal');
   const errorBox = document.getElementById('loginErrorBox');
   if (errorBox) errorBox.classList.add('hidden');
+  setLoginPasswordVisibility(false);
   if (modal) modal.classList.remove('hidden');
 }
 
 export function closeLoginModal() {
   const modal = document.getElementById('authLoginModal');
+  setLoginPasswordVisibility(false);
   if (modal) modal.classList.add('hidden');
 }
 
