@@ -238,21 +238,51 @@ public class LivestockService {
         );
     }
 
+    @Transactional
     public Map<String, Object> processMovement(BatchMovementRequest m) {
-        Optional<Map<String, Object>> batchOpt = jdbcClient.sql("SELECT head_count, paddock_id, category_id, name FROM livestock_batches WHERE id = ?")
-                .param(m.batch_id())
-                .query()
-                .listOfRows()
-                .stream().findFirst();
+        if (m.batch_id() == null || m.batch_id().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debe indicar el lote para registrar el movimiento");
+        }
+
+        Optional<Map<String, Object>> batchOpt;
+        try {
+            batchOpt = jdbcClient.sql("""
+                    SELECT head_count, paddock_id, category_id, name,
+                           COALESCE(average_weight_kg, 0.0) as average_weight_kg,
+                           COALESCE(physiological_state, 'general') as physiological_state
+                    FROM livestock_batches WHERE id = ?
+                    """)
+                    .param(m.batch_id())
+                    .query()
+                    .listOfRows()
+                    .stream().findFirst();
+        } catch (Exception ex) {
+            batchOpt = jdbcClient.sql("""
+                    SELECT head_count, paddock_id, category_id, name,
+                           COALESCE(average_weight_kg, 0.0) as average_weight_kg
+                    FROM livestock_batches WHERE id = ?
+                    """)
+                    .param(m.batch_id())
+                    .query()
+                    .listOfRows()
+                    .stream().findFirst();
+        }
 
         if (batchOpt.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Lote no encontrado");
         }
 
-        int currentCount = ((Number) batchOpt.get().get("head_count")).intValue();
-        String currentPaddockId = (String) batchOpt.get().get("paddock_id");
-        String categoryId = (String) batchOpt.get().get("category_id");
-        String batchName = (String) batchOpt.get().get("name");
+        Map<String, Object> batchRow = batchOpt.get();
+        int currentCount = ((Number) batchRow.get("head_count")).intValue();
+        String currentPaddockId = java.util.Objects.toString(batchRow.get("paddock_id"), null);
+        String categoryId = java.util.Objects.toString(batchRow.get("category_id"), null);
+        String batchName = (String) batchRow.get("name");
+        double avgWeight = batchRow.get("average_weight_kg") != null
+                ? ((Number) batchRow.get("average_weight_kg")).doubleValue()
+                : 0.0;
+        String physState = batchRow.get("physiological_state") != null
+                ? String.valueOf(batchRow.get("physiological_state"))
+                : "general";
 
         if (m.quantity() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad debe ser mayor a 0");
@@ -286,25 +316,50 @@ public class LivestockService {
                 .update();
 
         } else if ("traslado_potrero".equals(m.movement_type())) {
-            if (m.destination_paddock_id() == null) {
+            if (m.destination_paddock_id() == null || m.destination_paddock_id().isBlank()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debe indicar el potrero de destino");
+            }
+            if (m.destination_paddock_id().equals(currentPaddockId)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El potrero de destino debe ser diferente al actual");
+            }
+            Integer destExists = jdbcClient.sql("SELECT COUNT(*) FROM paddocks WHERE id = ?")
+                    .param(m.destination_paddock_id())
+                    .query(Integer.class)
+                    .single();
+            if (destExists == null || destExists == 0) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Potrero de destino no encontrado");
             }
 
             if (m.quantity() >= currentCount) {
-                jdbcClient.sql("UPDATE livestock_batches SET paddock_id = ? WHERE id = ?")
+                jdbcClient.sql("UPDATE livestock_batches SET paddock_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                         .params(m.destination_paddock_id(), m.batch_id())
                         .update();
+                try {
+                    jdbcClient.sql("UPDATE individual_animals SET paddock_id = ? WHERE batch_id = ?")
+                            .params(m.destination_paddock_id(), m.batch_id())
+                            .update();
+                } catch (Exception ignored) {
+                    // Compatibilidad con esquemas mínimos sin columna paddock_id en individual_animals
+                }
             } else {
-                jdbcClient.sql("UPDATE livestock_batches SET head_count = head_count - ? WHERE id = ?")
+                jdbcClient.sql("UPDATE livestock_batches SET head_count = head_count - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                         .params(m.quantity(), m.batch_id())
                         .update();
 
                 String subId = UUID.randomUUID().toString();
-                jdbcClient.sql("""
-                    INSERT INTO livestock_batches (id, paddock_id, category_id, name, head_count, average_weight_kg)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                """).params(subId, m.destination_paddock_id(), categoryId, batchName + " (Fracción)", m.quantity(), 0.0)
-                    .update();
+                try {
+                    jdbcClient.sql("""
+                        INSERT INTO livestock_batches (id, paddock_id, category_id, name, head_count, average_weight_kg, physiological_state)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """).params(subId, m.destination_paddock_id(), categoryId, batchName + " (Fracción)", m.quantity(), avgWeight, physState)
+                        .update();
+                } catch (Exception ex) {
+                    jdbcClient.sql("""
+                        INSERT INTO livestock_batches (id, paddock_id, category_id, name, head_count, average_weight_kg)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                    """).params(subId, m.destination_paddock_id(), categoryId, batchName + " (Fracción)", m.quantity(), avgWeight)
+                        .update();
+                }
             }
 
             jdbcClient.sql("""

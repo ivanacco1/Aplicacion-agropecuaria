@@ -8,7 +8,7 @@ export function populateCriaSelects() {
   const batches = state.batches || [];
   const paddocks = state.paddocks || [];
   const categories = state.categories || [];
-  const batchOpts = batches.map(b => `<option value="${b.id}">${b.name} (${b.head_count} cab)</option>`).join('');
+  const batchOpts = batches.map(b => `<option value="${b.id}">${b.name} — ${b.category_name || 'Sin tipo'} (${b.head_count} cab en ${b.paddock_name || 'Potrero'})</option>`).join('');
 
   ['seasonFemaleBatch', 'checkBatchSelect', 'weanMotherBatch', 'reclassBatch'].forEach(id => {
     const el = document.getElementById(id);

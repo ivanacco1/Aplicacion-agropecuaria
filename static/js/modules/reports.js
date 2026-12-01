@@ -198,6 +198,11 @@ export async function loadSummary() {
           'descanso': 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 font-semibold'
         }[p.stocking_level] || 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
 
+        const breakdown = Array.isArray(p.categories_breakdown) ? p.categories_breakdown : [];
+        const breakdownHtml = breakdown.length > 0
+          ? `<div class="flex flex-wrap gap-1 mb-2">${breakdown.map(c => `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20">${escapeHtml(c.category_name)}: ${c.heads}</span>`).join('')}</div>`
+          : '';
+
         return `
           <div class="bg-white p-4 sm:p-5 rounded-lg shadow-sm border-2 border-slate-200 flex flex-col justify-between agro-card">
             <div>
@@ -211,6 +216,7 @@ export async function loadSummary() {
                 <span>${p.hectares} Hectáreas</span>
                 <span>Biomasa: ${Math.round(p.total_weight_kg || 0).toLocaleString('es-AR')} kg</span>
               </div>
+              ${breakdownHtml}
 
               <div class="mb-2 p-2 rounded-md border border-slate-100 bg-slate-50 flex items-center justify-between text-xs">
                 <span class="font-bold text-slate-600">Carga Pastoreo:</span>

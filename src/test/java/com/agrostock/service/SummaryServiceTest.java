@@ -113,4 +113,31 @@ class SummaryServiceTest {
         assertEquals(1, activeWithdrawals.size());
         assertEquals("Lote 1", activeWithdrawals.get(0).get("batch_name"));
     }
+
+    @Test
+    @DisplayName("Debe listar todos los lotes activos y categorías distintas por potrero excluyendo lotes vacíos")
+    void testCalculateSummary_MultipleCategoriesPerPaddock() {
+        jdbcClient.sql("INSERT INTO livestock_categories (id, name, target_gender, average_weight_kg) VALUES ('cat-toro', 'Toros', 'macho', 600.0)").update();
+        jdbcClient.sql("INSERT INTO livestock_batches (id, paddock_id, category_id, name, head_count, average_weight_kg) VALUES ('b-toro', 'p-1', 'cat-toro', 'Rodeo Toros', 10, 600.0)").update();
+        jdbcClient.sql("INSERT INTO livestock_batches (id, paddock_id, category_id, name, head_count, average_weight_kg) VALUES ('b-empty', 'p-1', 'cat-toro', 'Lote Vacío', 0, 600.0)").update();
+
+        Map<String, Object> summary = summaryService.calculateSummary();
+        assertEquals(90, ((Number) summary.get("total_heads")).intValue());
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> paddocks = (List<Map<String, Object>>) summary.get("paddocks");
+        Map<String, Object> p1 = paddocks.stream().filter(p -> "p-1".equals(p.get("id"))).findFirst().orElseThrow();
+
+        assertEquals("Mixto", p1.get("category_name"));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> batches = (List<Map<String, Object>>) p1.get("batches");
+        assertEquals(2, batches.size());
+        assertTrue(batches.stream().anyMatch(b -> "Toros".equals(b.get("category_name")) && ((Number) b.get("head_count")).intValue() == 10));
+        assertTrue(batches.stream().anyMatch(b -> "Novillos".equals(b.get("category_name")) && ((Number) b.get("head_count")).intValue() == 80));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> breakdown = (List<Map<String, Object>>) p1.get("categories_breakdown");
+        assertEquals(2, breakdown.size());
+    }
 }

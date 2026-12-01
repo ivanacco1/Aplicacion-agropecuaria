@@ -100,38 +100,45 @@ public class SummaryService {
         List<Map<String, Object>> batchEvRows;
         try {
             batchEvRows = jdbcClient.sql("""
-                SELECT lb.paddock_id, lb.head_count,
+                SELECT lb.id, lb.paddock_id, lb.category_id, lb.name as batch_name, lb.head_count,
                        COALESCE(lb.physiological_state, 'general') as physiological_state,
+                       COALESCE(lb.average_weight_kg, 0.0) as batch_weight_kg,
                        CASE WHEN lb.average_weight_kg > 0 THEN lb.average_weight_kg
                             WHEN lc.average_weight_kg > 0 THEN lc.average_weight_kg
                             ELSE 380.0 END as eff_weight,
-                       lc.name as category_name
+                       COALESCE(lc.name, 'Sin categoría') as category_name
                 FROM livestock_batches lb
                 LEFT JOIN livestock_categories lc ON lb.category_id = lc.id
                 WHERE lb.head_count > 0
+                ORDER BY lb.head_count DESC, lb.name ASC
             """).query().listOfRows();
         } catch (Exception ex) {
             batchEvRows = jdbcClient.sql("""
-                SELECT lb.paddock_id, lb.head_count,
+                SELECT lb.id, lb.paddock_id, lb.category_id, lb.name as batch_name, lb.head_count,
                        'general' as physiological_state,
+                       COALESCE(lb.average_weight_kg, 0.0) as batch_weight_kg,
                        CASE WHEN lb.average_weight_kg > 0 THEN lb.average_weight_kg
                             WHEN lc.average_weight_kg > 0 THEN lc.average_weight_kg
                             ELSE 380.0 END as eff_weight,
-                       lc.name as category_name
+                       COALESCE(lc.name, 'Sin categoría') as category_name
                 FROM livestock_batches lb
                 LEFT JOIN livestock_categories lc ON lb.category_id = lc.id
                 WHERE lb.head_count > 0
+                ORDER BY lb.head_count DESC, lb.name ASC
             """).query().listOfRows();
         }
 
         Map<String, Double> evByPaddock = new HashMap<>();
+        Map<String, List<Map<String, Object>>> batchesByPaddock = new HashMap<>();
+        Map<String, Map<String, Long>> categoryCountsByPaddock = new LinkedHashMap<>();
         double ranchTotalEvSum = 0.0;
         for (Map<String, Object> b : batchEvRows) {
             String pid = java.util.Objects.toString(b.get("paddock_id"), null);
             long bHeads = ((Number) b.get("head_count")).longValue();
             double bWeight = ((Number) b.get("eff_weight")).doubleValue();
+            String catName = java.util.Objects.toString(b.get("category_name"), "Sin categoría");
             double evHead = IntelligenceService.calculatePhysiologicalEvPerHead(
-                    (String) b.get("category_name"),
+                    catName,
                     (String) b.get("physiological_state"),
                     bWeight
             );
@@ -139,6 +146,19 @@ public class SummaryService {
             ranchTotalEvSum += batchEv;
             if (pid != null) {
                 evByPaddock.merge(pid, batchEv, Double::sum);
+                Map<String, Object> batchItem = new LinkedHashMap<>();
+                batchItem.put("id", java.util.Objects.toString(b.get("id"), null));
+                batchItem.put("name", b.get("batch_name"));
+                batchItem.put("category_id", java.util.Objects.toString(b.get("category_id"), null));
+                batchItem.put("category_name", catName);
+                batchItem.put("head_count", bHeads);
+                batchItem.put("average_weight_kg", b.get("batch_weight_kg"));
+                batchItem.put("physiological_state", b.get("physiological_state"));
+                batchItem.put("ev", Math.round(batchEv * 100.0) / 100.0);
+                batchesByPaddock.computeIfAbsent(pid, k -> new ArrayList<>()).add(batchItem);
+                categoryCountsByPaddock
+                        .computeIfAbsent(pid, k -> new LinkedHashMap<>())
+                        .merge(catName, bHeads, Long::sum);
             }
         }
 
@@ -180,19 +200,26 @@ public class SummaryService {
                 p.put("stocking_desc", "¡Alerta sobrepastoreo crítico! Rotar hacienda para cuidar pastura.");
             }
 
-            // Obtener lote que está adentro si hay
-            Optional<Map<String, Object>> batchOpt = jdbcClient.sql("""
-                SELECT lb.id, lb.name as batch_name, lc.name as category_name, lb.average_weight_kg
-                FROM livestock_batches lb
-                JOIN livestock_categories lc ON lb.category_id = lc.id
-                WHERE lb.paddock_id = ?
-                LIMIT 1
-            """).param(paddockId).query().listOfRows().stream().findFirst();
+            // Lotes activos y desglose por categoría en este potrero
+            List<Map<String, Object>> paddockBatches = batchesByPaddock.getOrDefault(paddockId, List.of());
+            Map<String, Long> catMap = categoryCountsByPaddock.getOrDefault(paddockId, Map.of());
+            List<Map<String, Object>> categoriesBreakdown = catMap.entrySet().stream()
+                    .map(e -> {
+                        Map<String, Object> entry = new LinkedHashMap<>();
+                        entry.put("category_name", e.getKey());
+                        entry.put("heads", e.getValue());
+                        return entry;
+                    })
+                    .toList();
 
-            if (batchOpt.isPresent()) {
-                p.put("batch_name", batchOpt.get().get("batch_name"));
-                p.put("category_name", batchOpt.get().get("category_name"));
-                p.put("batch_id", batchOpt.get().get("id"));
+            p.put("batches", paddockBatches);
+            p.put("categories_breakdown", categoriesBreakdown);
+
+            if (!paddockBatches.isEmpty()) {
+                Map<String, Object> primaryBatch = paddockBatches.get(0);
+                p.put("batch_name", paddockBatches.size() == 1 ? primaryBatch.get("name") : "Varios lotes (" + paddockBatches.size() + ")");
+                p.put("category_name", categoriesBreakdown.size() == 1 ? primaryBatch.get("category_name") : "Mixto");
+                p.put("batch_id", primaryBatch.get("id"));
             } else {
                 p.put("batch_name", null);
                 p.put("category_name", null);

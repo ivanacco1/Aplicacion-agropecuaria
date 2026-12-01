@@ -121,6 +121,7 @@ import {
   openMangaDeathModal,
   confirmMangaDeath,
   openMovePaddockModal,
+  onMangaCategoryFilterChange,
   updateMovePaddockPreview,
   confirmMovePaddock,
   openSaleModal,
@@ -151,14 +152,20 @@ import {
   togglePaddockHeatmap,
   getPaddockHeatmapClass,
   handlePaddockDragStart,
+  handleBatchDragStart,
   handlePaddockDragOver,
   handlePaddockDragLeave,
   handlePaddockDrop,
   openQuickPaddockTransferModal,
+  onQuickTransferCategoryChange,
+  onQuickTransferBatchChange,
   closeQuickTransferModal,
   confirmQuickTransfer,
   openMovePaddock,
   openMovePaddockFor,
+  onMoveCategoryFilterChange,
+  onMoveSourceBatchChange,
+  filterBatchesTable,
   renderCalendarTasks,
   filterCalendarTasks,
   executeCalendarTask,
@@ -294,7 +301,7 @@ export function populateFormSelects() {
 
   const hBatch = document.getElementById('healthBatchSelect');
   if (hBatch && state.batches) {
-    hBatch.innerHTML = state.batches.map(b => `<option value="${b.id}" data-heads="${b.head_count}">${b.name} (${b.head_count} cab)</option>`).join('');
+    hBatch.innerHTML = state.batches.map(b => `<option value="${b.id}" data-heads="${b.head_count}">${b.name} — ${b.category_name || 'Sin tipo'} (${b.head_count} cab en ${b.paddock_name || 'Potrero'})</option>`).join('');
     onHealthBatchSelect();
   }
   const hSupplyList = document.getElementById('healthSupplyOptions');
@@ -456,6 +463,7 @@ Object.assign(window, {
   openMangaDeathModal,
   confirmMangaDeath: () => confirmMangaDeath(refreshData),
   openMovePaddockModal,
+  onMangaCategoryFilterChange,
   updateMovePaddockPreview,
   confirmMovePaddock: () => confirmMovePaddock(refreshData),
   openSaleModal,
@@ -470,14 +478,20 @@ Object.assign(window, {
   togglePaddockHeatmap,
   getPaddockHeatmapClass,
   handlePaddockDragStart,
+  handleBatchDragStart,
   handlePaddockDragOver,
   handlePaddockDragLeave,
   handlePaddockDrop,
   openQuickPaddockTransferModal,
+  onQuickTransferCategoryChange,
+  onQuickTransferBatchChange,
   closeQuickTransferModal,
   confirmQuickTransfer: () => confirmQuickTransfer(refreshData),
   openMovePaddock,
   openMovePaddockFor: (paddockId) => openMovePaddockFor(paddockId, switchTab),
+  onMoveCategoryFilterChange,
+  onMoveSourceBatchChange,
+  filterBatchesTable,
   renderCalendarTasks,
   filterCalendarTasks,
   executeCalendarTask: (targetTab, targetId, category) => executeCalendarTask(targetTab, targetId, category, switchTab),

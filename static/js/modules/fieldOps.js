@@ -321,12 +321,17 @@ export function renderPaddockGisMap(paddocks) {
     const cy = pts.reduce((a, [, y]) => a + y, 0) / pts.length;
     const fill = levelFill[p.rotation_level] || '#33415588';
     const stroke = levelStroke[p.rotation_level] || '#cbd5e1';
+    const breakdown = Array.isArray(p.categories_breakdown) ? p.categories_breakdown : [];
+    const tooltipText = breakdown.length > 0
+      ? `${p.name}: ${breakdown.map(c => `${c.category_name} (${c.heads})`).join(', ')}`
+      : `${p.name}: ${p.total_heads || 0} cab`;
 
     return `
       <g class="cursor-pointer group" onclick="window.openMovePaddockFor('${p.id}')">
+        <title>${escapeHtml(tooltipText)}</title>
         <polygon points="${pointsAttr}" fill="${fill}" stroke="${stroke}" stroke-width="2.5" />
         <text x="${cx.toFixed(1)}" y="${(cy - 10).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="800">${escapeHtml(p.name)}</text>
-        <text x="${cx.toFixed(1)}" y="${(cy + 8).toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="11" font-weight="700">${p.hectares} ha • ${p.total_heads || 0} cab</text>
+        <text x="${cx.toFixed(1)}" y="${(cy + 8).toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="11" font-weight="700">${p.hectares} ha • ${p.total_heads || 0} cab${breakdown.length > 1 ? ' (Mixto)' : ''}</text>
         <text x="${cx.toFixed(1)}" y="${(cy + 24).toFixed(1)}" text-anchor="middle" fill="${stroke}" font-size="10" font-weight="700">${p.stocking_ev_ha || 0} EV/ha</text>
       </g>
     `;

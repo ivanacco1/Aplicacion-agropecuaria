@@ -266,4 +266,60 @@ class LivestockServiceTest {
         List<Map<String, Object>> history = livestockService.getHistoryMovements(10);
         assertTrue(history.stream().anyMatch(h -> "pesaje_colectivo".equals(h.get("movement_type"))));
     }
+
+    @Test
+    @DisplayName("Debe mantener categorías distintas al mover Toros a un potrero con Vacas")
+    void testProcessMovement_PreservesDistinctCategoriesInSamePaddock() {
+        jdbcClient.sql("INSERT INTO livestock_categories (id, name, target_gender) VALUES ('cat-toro', 'Toros', 'macho')").update();
+        jdbcClient.sql("INSERT INTO livestock_categories (id, name, target_gender) VALUES ('cat-vaca', 'Vacas', 'hembra')").update();
+
+        Map<String, Object> vacas = livestockService.createBatch(new BatchCreate("Rodeo Vacas", "p-2", "cat-vaca", 50, 420.0));
+        Map<String, Object> toros = livestockService.createBatch(new BatchCreate("Rodeo Toros", "p-1", "cat-toro", 10, 620.0));
+        String torosId = (String) toros.get("id");
+        String vacasId = (String) vacas.get("id");
+
+        Map<String, Object> res = livestockService.processMovement(
+                new BatchMovementRequest(torosId, "traslado_potrero", 10, "p-2", null, null, "Servicio"));
+        assertEquals("success", res.get("status"));
+
+        List<Map<String, Object>> inP2 = livestockService.getAllBatches().stream()
+                .filter(b -> "p-2".equals(b.get("paddock_id")))
+                .toList();
+        assertEquals(2, inP2.size());
+
+        Map<String, Object> movedToros = inP2.stream().filter(b -> torosId.equals(b.get("id"))).findFirst().orElseThrow();
+        Map<String, Object> existingVacas = inP2.stream().filter(b -> vacasId.equals(b.get("id"))).findFirst().orElseThrow();
+
+        assertEquals("cat-toro", movedToros.get("category_id"));
+        assertEquals(10, ((Number) movedToros.get("head_count")).intValue());
+        assertEquals("cat-vaca", existingVacas.get("category_id"));
+        assertEquals(50, ((Number) existingVacas.get("head_count")).intValue());
+    }
+
+    @Test
+    @DisplayName("Debe preservar categoría y peso promedio en traslados parciales")
+    void testProcessMovement_PartialTransferPreservesWeightAndCategory() {
+        jdbcClient.sql("INSERT INTO livestock_categories (id, name, target_gender) VALUES ('cat-toro', 'Toros', 'macho')").update();
+        Map<String, Object> toros = livestockService.createBatch(new BatchCreate("Toros Plantel", "p-1", "cat-toro", 20, 580.0));
+        String torosId = (String) toros.get("id");
+
+        livestockService.processMovement(
+                new BatchMovementRequest(torosId, "traslado_potrero", 5, "p-2", null, null, "Aparte"));
+
+        List<Map<String, Object>> inP2 = livestockService.getAllBatches().stream()
+                .filter(b -> "p-2".equals(b.get("paddock_id")))
+                .toList();
+        assertEquals(1, inP2.size());
+        assertEquals("cat-toro", inP2.get(0).get("category_id"));
+        assertEquals(5, ((Number) inP2.get(0).get("head_count")).intValue());
+        assertEquals(580.0, ((Number) inP2.get(0).get("average_weight_kg")).doubleValue());
+    }
+
+    @Test
+    @DisplayName("Debe rechazar movimiento sin batch_id")
+    void testProcessMovement_RejectsMissingBatchId() {
+        assertThrows(ResponseStatusException.class, () ->
+                livestockService.processMovement(new BatchMovementRequest(null, "traslado_potrero", 5, "p-2", null, null, null))
+        );
+    }
 }

@@ -5,9 +5,30 @@ import { showToast, closeModal, escapeHtml, withButtonLoading, hapticFeedback } 
 import { sounds } from '../utils/sound.js';
 import { getActiveRole } from './rbac.js';
 import { renderPaddockGisMap } from './fieldOps.js';
+import { executeWithOfflineFallback } from '../utils/offlineQueue.js';
 
 let draggedPaddockInfo = null;
 let pendingTransfer = null;
+
+export function getPaddockActiveBatches(paddock) {
+  if (paddock && Array.isArray(paddock.batches) && paddock.batches.length > 0) {
+    return paddock.batches.filter(b => Number(b.head_count) > 0);
+  }
+  if (!paddock) return [];
+  return (state.batches || []).filter(b => b.paddock_id === paddock.id && Number(b.head_count) > 0);
+}
+
+export function getCategoriesBreakdown(paddock, activeBatches) {
+  if (paddock && Array.isArray(paddock.categories_breakdown) && paddock.categories_breakdown.length > 0) {
+    return paddock.categories_breakdown;
+  }
+  const map = new Map();
+  for (const b of activeBatches || []) {
+    const cat = b.category_name || 'Sin categoría';
+    map.set(cat, (map.get(cat) || 0) + Number(b.head_count || 0));
+  }
+  return Array.from(map.entries()).map(([category_name, heads]) => ({ category_name, heads }));
+}
 
 // ==================== CARGA DE DATOS ====================
 
@@ -27,69 +48,150 @@ export async function loadCategories() {
   }
 }
 
+export function renderBatchesTable(batches) {
+  const canManage = ['OWNER', 'FOREMAN'].includes(getActiveRole());
+  const tbody = document.getElementById('batchesTableBody');
+  if (!tbody) return;
+
+  if (!batches || batches.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="5" class="py-10 text-center">
+          <div class="empty-state-box max-w-sm mx-auto">
+            <span class="text-4xl">🐄</span>
+            <h4 class="font-black text-slate-800 text-base mt-2">No hay lotes de hacienda para mostrar</h4>
+            <p class="text-xs text-slate-500 mt-1 mb-3">Ajusta los filtros o comienza creando un lote para asignar cabezas a un potrero.</p>
+            ${canManage ? `<button onclick="window.openNewBatchModal()" class="px-4 py-2 bg-emerald-700 text-white font-black text-xs rounded-xl shadow">+ Crear Lote</button>` : `<span class="text-xs text-slate-400 font-semibold italic">Modo solo lectura</span>`}
+          </div>
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = batches.map(b => `
+    <tr class="hover:bg-slate-50 transition">
+      <td class="py-3.5 px-4 font-black text-slate-900">${escapeHtml(b.name)}</td>
+      <td class="py-3.5 px-4">
+        <span class="bg-slate-100 text-slate-800 text-xs px-2.5 py-1 rounded font-bold">
+          ${escapeHtml(b.category_name || 'Sin tipo')}
+        </span>
+      </td>
+      <td class="py-3.5 px-4 text-slate-700 font-bold">${escapeHtml(b.paddock_name || '')}</td>
+      <td class="py-3.5 px-4 text-right font-black text-slate-900 text-lg">${b.head_count}</td>
+      <td class="py-3.5 px-4 text-center">
+        ${canManage ? `
+          <div class="flex items-center justify-center space-x-1.5">
+            <button onclick="window.selectBatchForManga('${b.id}')" class="text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-black px-3 py-1.5 rounded-xl transition shadow-xs flex items-center gap-1" title="Contar en Manga">
+              <span>🤠 Manga</span>
+            </button>
+            <button onclick="window.openMovePaddock('${b.id}')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold px-2.5 py-1.5 rounded-xl border border-blue-200 transition" title="Mudar de potrero">
+              <span>🚚</span>
+            </button>
+            <button onclick="window.openEditBatchModal('${b.id}')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-2.5 py-1.5 rounded-xl border border-slate-300 transition" title="Editar lote">
+              <span>✏️</span>
+            </button>
+            <button onclick="window.openDeleteBatchModal('${b.id}')" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold px-2.5 py-1.5 rounded-xl border border-rose-300 transition" title="Eliminar lote">
+              <span>🗑️</span>
+            </button>
+          </div>
+        ` : `
+          <span class="text-xs text-slate-400 font-bold bg-slate-100 px-2.5 py-1 rounded-lg">Solo lectura</span>
+        `}
+      </td>
+    </tr>
+  `).join('');
+}
+
+export function filterBatchesTable() {
+  const catFilter = document.getElementById('batchesCategoryFilter')?.value || '';
+  const padFilter = document.getElementById('batchesPaddockFilter')?.value || '';
+  const all = state.batches || [];
+  const filtered = all.filter(b =>
+    (!catFilter || b.category_id === catFilter) &&
+    (!padFilter || b.paddock_id === padFilter)
+  );
+
+  const chipsEl = document.getElementById('batchesCategorySummaryChips');
+  if (chipsEl) {
+    const byType = new Map();
+    for (const b of filtered) {
+      const cat = b.category_name || 'Sin tipo';
+      byType.set(cat, (byType.get(cat) || 0) + Number(b.head_count || 0));
+    }
+    chipsEl.innerHTML = Array.from(byType.entries()).map(([name, heads]) => `
+      <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-extrabold bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20">
+        <span>${escapeHtml(name)}:</span>
+        <span class="font-black">${heads} cab</span>
+      </span>
+    `).join('');
+  }
+
+  renderBatchesTable(filtered);
+}
+
+export function populateMangaBatchSelect() {
+  const catFilter = document.getElementById('mangaCategoryFilter')?.value || '';
+  const mangaSelect = document.getElementById('mangaBatchSelect');
+  if (!mangaSelect) return;
+
+  const all = state.batches || [];
+  const filtered = all.filter(b => !catFilter || b.category_id === catFilter);
+  mangaSelect.innerHTML = filtered.map(b => `
+    <option value="${b.id}">${escapeHtml(b.name)} — ${escapeHtml(b.category_name || 'Sin tipo')} (${b.head_count} cab en ${escapeHtml(b.paddock_name || 'Potrero')})</option>
+  `).join('');
+
+  if (state.selectedMangaBatchId && filtered.some(b => b.id === state.selectedMangaBatchId)) {
+    mangaSelect.value = state.selectedMangaBatchId;
+  } else if (filtered.length > 0) {
+    state.selectedMangaBatchId = filtered[0].id;
+    mangaSelect.value = filtered[0].id;
+  }
+}
+
 export async function loadBatches() {
   try {
     state.batches = await batchesApi.getAll();
 
-    const canManage = ['OWNER', 'FOREMAN'].includes(getActiveRole());
-    const tbody = document.getElementById('batchesTableBody');
-    if (tbody) {
-      if (state.batches.length === 0) {
-        tbody.innerHTML = `
-          <tr>
-            <td colspan="5" class="py-10 text-center">
-              <div class="empty-state-box max-w-sm mx-auto">
-                <span class="text-4xl">🐄</span>
-                <h4 class="font-black text-slate-800 text-base mt-2">No hay lotes de hacienda creados</h4>
-                <p class="text-xs text-slate-500 mt-1 mb-3">Comienza creando tu primer lote para asignar cabezas a un potrero.</p>
-                ${canManage ? `<button onclick="window.openNewBatchModal()" class="px-4 py-2 bg-emerald-700 text-white font-black text-xs rounded-xl shadow">+ Crear Primer Lote</button>` : `<span class="text-xs text-slate-400 font-semibold italic">Modo solo lectura</span>`}
-              </div>
-            </td>
-          </tr>
-        `;
-      } else {
-        tbody.innerHTML = state.batches.map(b => `
-          <tr class="hover:bg-slate-50 transition">
-            <td class="py-3.5 px-4 font-black text-slate-900">${escapeHtml(b.name)}</td>
-            <td class="py-3.5 px-4">
-              <span class="bg-slate-100 text-slate-800 text-xs px-2.5 py-1 rounded font-bold">
-                ${escapeHtml(b.category_name || '')}
-              </span>
-            </td>
-            <td class="py-3.5 px-4 text-slate-700 font-bold">${escapeHtml(b.paddock_name || '')}</td>
-            <td class="py-3.5 px-4 text-right font-black text-slate-900 text-lg">${b.head_count}</td>
-            <td class="py-3.5 px-4 text-center">
-              ${canManage ? `
-                <div class="flex items-center justify-center space-x-1.5">
-                  <button onclick="window.selectBatchForManga('${b.id}')" class="text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-black px-3 py-1.5 rounded-xl transition shadow-xs flex items-center gap-1" title="Contar en Manga">
-                    <span>🤠 Manga</span>
-                  </button>
-                  <button onclick="window.openEditBatchModal('${b.id}')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-2.5 py-1.5 rounded-xl border border-slate-300 transition" title="Editar lote">
-                    <span>✏️</span>
-                  </button>
-                  <button onclick="window.openDeleteBatchModal('${b.id}')" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold px-2.5 py-1.5 rounded-xl border border-rose-300 transition" title="Eliminar lote">
-                    <span>🗑️</span>
-                  </button>
-                </div>
-              ` : `
-                <span class="text-xs text-slate-400 font-bold bg-slate-100 px-2.5 py-1 rounded-lg">Solo lectura</span>
-              `}
-            </td>
-          </tr>
-        `).join('');
+    const catFilterEl = document.getElementById('batchesCategoryFilter');
+    if (catFilterEl) {
+      const prevCat = catFilterEl.value;
+      const cats = new Map();
+      for (const b of state.batches) {
+        if (b.category_id) cats.set(b.category_id, b.category_name || 'Sin tipo');
       }
+      catFilterEl.innerHTML = '<option value="">Todos los tipos de animal</option>' +
+        Array.from(cats.entries()).map(([id, name]) => `<option value="${id}">${escapeHtml(name)}</option>`).join('');
+      if (prevCat && cats.has(prevCat)) catFilterEl.value = prevCat;
     }
 
-    const mangaSelect = document.getElementById('mangaBatchSelect');
-    if (mangaSelect) {
-      mangaSelect.innerHTML = state.batches.map(b => `
-        <option value="${b.id}">${b.name} (${b.head_count} cab en ${b.paddock_name})</option>
-      `).join('');
+    const padFilterEl = document.getElementById('batchesPaddockFilter');
+    if (padFilterEl) {
+      const prevPad = padFilterEl.value;
+      const pads = new Map();
+      for (const b of state.batches) {
+        if (b.paddock_id) pads.set(b.paddock_id, b.paddock_name || 'Potrero');
+      }
+      padFilterEl.innerHTML = '<option value="">Todos los potreros</option>' +
+        Array.from(pads.entries()).map(([id, name]) => `<option value="${id}">${escapeHtml(name)}</option>`).join('');
+      if (prevPad && pads.has(prevPad)) padFilterEl.value = prevPad;
     }
 
-    if (!state.selectedMangaBatchId && state.batches.length > 0) {
-      state.selectedMangaBatchId = state.batches[0].id;
+    filterBatchesTable();
+
+    const mangaCatFilter = document.getElementById('mangaCategoryFilter');
+    if (mangaCatFilter) {
+      const prevMangaCat = mangaCatFilter.value;
+      const cats = new Map();
+      for (const b of state.batches) {
+        if (b.category_id && Number(b.head_count) > 0) cats.set(b.category_id, b.category_name || 'Sin tipo');
+      }
+      mangaCatFilter.innerHTML = '<option value="">Todos los tipos</option>' +
+        Array.from(cats.entries()).map(([id, name]) => `<option value="${id}">${escapeHtml(name)}</option>`).join('');
+      if (prevMangaCat && cats.has(prevMangaCat)) mangaCatFilter.value = prevMangaCat;
     }
+
+    populateMangaBatchSelect();
   } catch (err) {
     console.error('Error al cargar lotes:', err);
   }
@@ -148,6 +250,27 @@ export function renderPaddockCroquis(paddocks) {
     const gridCol = p.grid_col || 'auto';
     const gridRow = p.grid_row || 'auto';
     const heatmapClass = state.showHeatmap ? getPaddockHeatmapClass(p.stocking_rate) : '';
+    const activeBatches = getPaddockActiveBatches(p);
+    const breakdown = getCategoriesBreakdown(p, activeBatches);
+    const categoryChipsHtml = breakdown.map(c => `
+      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20">
+        <span>${escapeHtml(c.category_name)}</span>
+        <span class="font-black">${c.heads}</span>
+      </span>
+    `).join('');
+    const batchPillsHtml = activeBatches.map(b => `
+      <div class="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-slate-100/90 dark:bg-slate-800/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-slate-200/80 dark:border-slate-700/70 text-[11px] cursor-grab active:cursor-grabbing transition"
+           draggable="true"
+           ondragstart="event.stopPropagation(); window.handleBatchDragStart(event, '${b.id}', '${p.id}', '${escapeHtml(p.name)}')"
+           onclick="event.stopPropagation(); window.openMovePaddock('${b.id}')"
+           title="Arrastra este lote a otro potrero o haz clic para rotarlo">
+        <div class="min-w-0 flex items-center gap-1.5 truncate">
+          <span class="font-black text-slate-800 dark:text-slate-100 truncate">${escapeHtml(b.name || 'Lote')}</span>
+          <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400 shrink-0">${escapeHtml(b.category_name || '')}</span>
+        </div>
+        <span class="font-black text-slate-900 dark:text-white shrink-0">${b.head_count} cab</span>
+      </div>
+    `).join('');
 
     return `
       <div class="croquis-plot ${levelClass} ${heatmapClass} paddock-drop-zone p-4 sm:p-5 flex flex-col justify-between shadow-sm cursor-pointer transition"
@@ -189,18 +312,16 @@ export function renderPaddockCroquis(paddocks) {
 
         <div class="border-t-2 border-black/5 dark:border-slate-700/60 pt-3">
           ${isOccupied ? `
-            <div class="bg-white/90 dark:bg-slate-900/85 p-2.5 rounded-md border border-emerald-400/30 dark:border-emerald-500/30 mb-2.5 shadow-xs">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-black text-slate-800 dark:text-slate-100 truncate">${escapeHtml(p.batch_name || 'Rodeo General')}</span>
-                <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400">${escapeHtml(p.category_name || '')}</span>
-              </div>
-              <div class="flex justify-between items-baseline mt-1">
+            <div class="bg-white/90 dark:bg-slate-900/85 p-2.5 rounded-md border border-emerald-400/30 dark:border-emerald-500/30 mb-2.5 shadow-xs space-y-2">
+              <div class="flex justify-between items-baseline">
                 <span class="text-2xl font-black text-slate-900 dark:text-white">${p.total_heads} <span class="text-xs font-bold text-slate-500 dark:text-slate-400">cabezas</span></span>
                 <span class="text-xs font-black ${p.stocking_rate > 1.25 ? 'text-rose-800 dark:text-rose-400' : 'text-slate-800 dark:text-slate-200'}">
                   ${p.stocking_ev_ha ? p.stocking_ev_ha + ' EV/ha' : p.stocking_rate + ' v/ha'}
                 </span>
               </div>
-              <div class="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300 mt-1.5 pt-1 border-t border-black/5 dark:border-slate-700/60">
+              ${categoryChipsHtml ? `<div class="flex flex-wrap gap-1">${categoryChipsHtml}</div>` : ''}
+              ${batchPillsHtml ? `<div class="space-y-1 max-h-32 overflow-y-auto pr-0.5">${batchPillsHtml}</div>` : ''}
+              <div class="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300 pt-1 border-t border-black/5 dark:border-slate-700/60">
                 <span>Biomasa: ${Math.round(p.total_weight_kg || 0).toLocaleString()} kg (${p.total_ev || 0} EV)</span>
                 <span class="px-2 py-0.5 rounded text-[10px] ${p.stocking_level === 'sobrepastoreo' ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300 font-black' : (p.stocking_level === 'optimo' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 font-bold' : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300')}">${p.stocking_badge || ''}</span>
               </div>
@@ -278,9 +399,27 @@ export function getPaddockHeatmapClass(rate) {
 // ==================== DRAG & DROP ====================
 
 export function handlePaddockDragStart(e, paddockId, paddockName, batchName, heads) {
-  draggedPaddockInfo = { id: paddockId, name: paddockName, batchName, heads };
-  e.dataTransfer.setData('text/plain', paddockId);
-  e.dataTransfer.effectAllowed = 'move';
+  draggedPaddockInfo = { id: paddockId, name: paddockName, batchName, heads, batchId: null };
+  if (e.dataTransfer) {
+    e.dataTransfer.setData('text/plain', paddockId);
+    e.dataTransfer.effectAllowed = 'move';
+  }
+  hapticFeedback('light');
+}
+
+export function handleBatchDragStart(e, batchId, paddockId, paddockName) {
+  const batch = (state.batches || []).find(b => b.id === batchId);
+  draggedPaddockInfo = {
+    id: paddockId,
+    name: paddockName,
+    batchId,
+    batchName: batch ? batch.name : 'Lote',
+    heads: batch ? Number(batch.head_count || 0) : 0
+  };
+  if (e.dataTransfer) {
+    e.dataTransfer.setData('text/plain', batchId);
+    e.dataTransfer.effectAllowed = 'move';
+  }
   hapticFeedback('light');
 }
 
@@ -306,17 +445,128 @@ export function handlePaddockDrop(e, destPaddockId, destPaddockName) {
   openQuickPaddockTransferModal(draggedPaddockInfo, destPaddockId, destPaddockName);
 }
 
-export function openQuickPaddockTransferModal(originInfo, destId, destName) {
-  pendingTransfer = { originId: originInfo.id, destId, heads: originInfo.heads };
-  const origEl = document.getElementById('transferOriginName');
-  const destEl = document.getElementById('transferDestName');
+function getOriginActiveBatches(originPaddockId) {
+  const summaryPaddock = (state.summary && state.summary.paddocks || []).find(p => p.id === originPaddockId);
+  if (summaryPaddock) {
+    const fromSummary = getPaddockActiveBatches(summaryPaddock);
+    if (fromSummary.length > 0) return fromSummary;
+  }
+  return (state.batches || []).filter(b => b.paddock_id === originPaddockId && Number(b.head_count) > 0);
+}
+
+function getFilteredQuickTransferBatches() {
+  if (!pendingTransfer) return [];
+  const all = pendingTransfer.allActiveBatches || [];
+  const catFilter = document.getElementById('quickTransferCategorySelect')?.value || '';
+  return catFilter ? all.filter(b => b.category_id === catFilter) : all;
+}
+
+export function onQuickTransferCategoryChange() {
+  if (!pendingTransfer) return;
+  const filtered = getFilteredQuickTransferBatches();
+  pendingTransfer.activeBatches = filtered;
+
+  const selectEl = document.getElementById('quickTransferBatchSelect');
+  if (selectEl) {
+    let optionsHtml = filtered.map(b => `
+      <option value="${b.id}">${escapeHtml(b.name)} — ${escapeHtml(b.category_name || 'Sin tipo')} (${b.head_count} cab)</option>
+    `).join('');
+    if (filtered.length > 1) {
+      const totalHeads = filtered.reduce((sum, b) => sum + Number(b.head_count || 0), 0);
+      optionsHtml = `<option value="__ALL__">Todos los lotes seleccionados (${totalHeads} cab)</option>` + optionsHtml;
+    }
+    selectEl.innerHTML = optionsHtml;
+    if (pendingTransfer.preferredBatchId && filtered.some(b => b.id === pendingTransfer.preferredBatchId)) {
+      selectEl.value = pendingTransfer.preferredBatchId;
+      pendingTransfer.preferredBatchId = null;
+    } else if (filtered.length > 1) {
+      selectEl.value = '__ALL__';
+    } else if (filtered.length === 1) {
+      selectEl.value = filtered[0].id;
+    }
+  }
+  onQuickTransferBatchChange();
+}
+
+export function onQuickTransferBatchChange() {
+  if (!pendingTransfer) return;
+  const selectEl = document.getElementById('quickTransferBatchSelect');
+  const qtyInput = document.getElementById('quickTransferQtyInput');
   const countEl = document.getElementById('transferHeadsCount');
   const descEl = document.getElementById('quickTransferDesc');
+  const selectedVal = selectEl ? selectEl.value : pendingTransfer.batchId;
+  const activeBatches = pendingTransfer.activeBatches || [];
+
+  if (selectedVal === '__ALL__') {
+    const totalHeads = activeBatches.reduce((sum, b) => sum + Number(b.head_count || 0), 0);
+    if (qtyInput) {
+      qtyInput.value = totalHeads;
+      qtyInput.max = totalHeads;
+      qtyInput.disabled = true;
+    }
+    if (countEl) countEl.textContent = `${totalHeads} cabezas (${activeBatches.length} lotes)`;
+    if (descEl) descEl.textContent = `¿Confirmar rotación de ${activeBatches.length} lotes (${totalHeads} cabezas)?`;
+    pendingTransfer.batchId = '__ALL__';
+    pendingTransfer.heads = totalHeads;
+    return;
+  }
+
+  const batch = activeBatches.find(b => b.id === selectedVal) || activeBatches[0];
+  if (batch) {
+    const heads = Number(batch.head_count || 0);
+    if (qtyInput) {
+      qtyInput.disabled = false;
+      qtyInput.value = heads;
+      qtyInput.max = heads;
+    }
+    if (countEl) countEl.textContent = `${heads} cabezas (${batch.category_name || batch.name})`;
+    if (descEl) descEl.textContent = `¿Confirmar rotación de ${batch.name} (${batch.category_name || 'Sin tipo'})?`;
+    pendingTransfer.batchId = batch.id;
+    pendingTransfer.heads = heads;
+  }
+}
+
+export function openQuickPaddockTransferModal(originInfo, destId, destName) {
+  const activeBatches = getOriginActiveBatches(originInfo.id);
+  const draggedBatch = originInfo.batchId ? activeBatches.find(b => b.id === originInfo.batchId) : null;
+  const initialBatchId = originInfo.batchId
+    || (activeBatches.length > 1 ? '__ALL__' : (activeBatches[0] ? activeBatches[0].id : null));
+
+  pendingTransfer = {
+    originId: originInfo.id,
+    destId,
+    batchId: initialBatchId,
+    preferredBatchId: originInfo.batchId || null,
+    heads: originInfo.heads,
+    allActiveBatches: activeBatches,
+    activeBatches
+  };
+
+  const origEl = document.getElementById('transferOriginName');
+  const destEl = document.getElementById('transferDestName');
+  const catSelectEl = document.getElementById('quickTransferCategorySelect');
 
   if (origEl) origEl.textContent = originInfo.name;
   if (destEl) destEl.textContent = destName;
-  if (countEl) countEl.textContent = `${originInfo.heads} cabezas (${originInfo.batchName})`;
-  if (descEl) descEl.textContent = `¿Confirmar rotación de ${originInfo.heads} cabezas?`;
+
+  if (catSelectEl) {
+    const catTotals = new Map();
+    for (const b of activeBatches) {
+      const cid = b.category_id || '__NONE__';
+      const prev = catTotals.get(cid) || { name: b.category_name || 'Sin tipo', heads: 0 };
+      prev.heads += Number(b.head_count || 0);
+      catTotals.set(cid, prev);
+    }
+    const totalAll = activeBatches.reduce((sum, b) => sum + Number(b.head_count || 0), 0);
+    let catHtml = `<option value="">Todos los tipos (${totalAll} cab)</option>`;
+    catHtml += Array.from(catTotals.entries())
+      .map(([cid, info]) => `<option value="${cid === '__NONE__' ? '' : cid}">${escapeHtml(info.name)} (${info.heads} cab)</option>`)
+      .join('');
+    catSelectEl.innerHTML = catHtml;
+    catSelectEl.value = draggedBatch && draggedBatch.category_id ? draggedBatch.category_id : '';
+  }
+
+  onQuickTransferCategoryChange();
 
   const modal = document.getElementById('quickTransferModal');
   if (modal) modal.classList.remove('hidden');
@@ -330,29 +580,185 @@ export function closeQuickTransferModal() {
 
 export async function confirmQuickTransfer(refreshCallback) {
   if (!pendingTransfer) return;
+  const selectEl = document.getElementById('quickTransferBatchSelect');
+  const qtyInput = document.getElementById('quickTransferQtyInput');
+  const selectedBatchId = (selectEl && selectEl.value) ? selectEl.value : pendingTransfer.batchId;
+
+  if (!selectedBatchId) {
+    showToast('No hay un lote seleccionado para trasladar', 'error');
+    return;
+  }
+
   try {
-    await batchesApi.move({
-      destination_paddock_id: pendingTransfer.destId,
-      quantity: pendingTransfer.heads
-    });
-    hapticFeedback('success');
-    showToast('Hacienda mudada de potrero exitosamente', 'success');
+    if (selectedBatchId === '__ALL__') {
+      const batchesToMove = pendingTransfer.activeBatches || [];
+      if (batchesToMove.length === 0) {
+        showToast('No hay lotes activos para trasladar', 'error');
+        return;
+      }
+      let queuedOffline = false;
+      for (const b of batchesToMove) {
+        const res = await executeWithOfflineFallback({
+          endpoint: '/api/batches/move',
+          method: 'POST',
+          body: {
+            batch_id: b.id,
+            movement_type: 'traslado_potrero',
+            destination_paddock_id: pendingTransfer.destId,
+            quantity: Number(b.head_count)
+          },
+          label: `Traslado ${b.name} (${b.head_count} cab)`
+        });
+        if (res && res.offlineQueued) queuedOffline = true;
+      }
+      hapticFeedback('success');
+      showToast(
+        queuedOffline ? 'Sin señal: traslados guardados en cola offline' : 'Todos los lotes mudados de potrero exitosamente',
+        queuedOffline ? 'warning' : 'success'
+      );
+    } else {
+      const qty = qtyInput ? parseInt(qtyInput.value, 10) : pendingTransfer.heads;
+      if (!qty || qty <= 0) {
+        showToast('Ingresa una cantidad válida', 'error');
+        return;
+      }
+      const res = await executeWithOfflineFallback({
+        endpoint: '/api/batches/move',
+        method: 'POST',
+        body: {
+          batch_id: selectedBatchId,
+          movement_type: 'traslado_potrero',
+          destination_paddock_id: pendingTransfer.destId,
+          quantity: qty
+        },
+        label: `Traslado de ${qty} cab`
+      });
+      hapticFeedback('success');
+      showToast(
+        res && res.offlineQueued ? `Sin señal: traslado de ${qty} cab guardado en cola offline` : 'Hacienda mudada de potrero exitosamente',
+        res && res.offlineQueued ? 'warning' : 'success'
+      );
+    }
     closeQuickTransferModal();
     if (typeof refreshCallback === 'function') refreshCallback();
   } catch (err) {
-    showToast('Error al trasladar hacienda', 'error');
+    showToast(err.message || 'Error al trasladar hacienda', 'error');
   }
 }
 
 // ==================== ROTACIÓN DIRECTA ====================
 
-export function openMovePaddock(batchId) {
-  state.selectedMangaBatchId = batchId;
-  const batch = (state.batches || []).find(b => b.id === batchId);
-  const qtyInput = document.getElementById('moveQuantityInput');
-  if (qtyInput && batch) {
-    qtyInput.value = batch.head_count || 1;
+let moveModalScopeBatches = [];
+
+export function getMoveModalFilteredBatches() {
+  const catFilter = document.getElementById('moveCategoryFilterSelect')?.value || '';
+  const scope = moveModalScopeBatches.length > 0
+    ? moveModalScopeBatches
+    : (state.batches || []).filter(b => Number(b.head_count) > 0);
+  return catFilter ? scope.filter(b => b.category_id === catFilter) : scope;
+}
+
+export function populateMoveCategoryAndBatchSelectors(batches, selectedBatchId) {
+  const active = (batches || []).filter(b => Number(b.head_count) > 0);
+  moveModalScopeBatches = active;
+
+  const catSelect = document.getElementById('moveCategoryFilterSelect');
+  const selectedBatch = active.find(b => b.id === selectedBatchId) || null;
+
+  if (catSelect) {
+    const catTotals = new Map();
+    for (const b of active) {
+      const cid = b.category_id || '__NONE__';
+      const prev = catTotals.get(cid) || { name: b.category_name || 'Sin tipo', heads: 0 };
+      prev.heads += Number(b.head_count || 0);
+      catTotals.set(cid, prev);
+    }
+    const totalAll = active.reduce((sum, b) => sum + Number(b.head_count || 0), 0);
+    catSelect.innerHTML = `<option value="">Todos los tipos (${totalAll} cab)</option>` +
+      Array.from(catTotals.entries())
+        .map(([cid, info]) => `<option value="${cid === '__NONE__' ? '' : cid}">${escapeHtml(info.name)} (${info.heads} cab)</option>`)
+        .join('');
+    catSelect.value = selectedBatch && selectedBatch.category_id ? selectedBatch.category_id : '';
   }
+
+  populateMoveSourceBatchSelect(getMoveModalFilteredBatches(), selectedBatchId);
+}
+
+function populateMoveSourceBatchSelect(batches, selectedBatchId) {
+  const sourceSelect = document.getElementById('moveSourceBatchSelect');
+  if (!sourceSelect) return;
+
+  const active = (batches || []).filter(b => Number(b.head_count) > 0);
+  let optionsHtml = active.map(b => `
+    <option value="${b.id}">${escapeHtml(b.name)} — ${escapeHtml(b.category_name || 'Sin tipo')} (${b.head_count} cab en ${escapeHtml(b.paddock_name || 'Potrero')})</option>
+  `).join('');
+
+  if (active.length > 1) {
+    const totalHeads = active.reduce((sum, b) => sum + Number(b.head_count || 0), 0);
+    optionsHtml = `<option value="__ALL__">Todos los lotes mostrados (${totalHeads} cab)</option>` + optionsHtml;
+  }
+
+  sourceSelect.innerHTML = optionsHtml;
+
+  if (selectedBatchId && active.some(b => b.id === selectedBatchId)) {
+    sourceSelect.value = selectedBatchId;
+  } else if (active.length > 0) {
+    sourceSelect.value = active[0].id;
+  }
+}
+
+export function onMoveCategoryFilterChange() {
+  const filtered = getMoveModalFilteredBatches();
+  populateMoveSourceBatchSelect(filtered, null);
+  onMoveSourceBatchChange();
+}
+
+export function onMoveSourceBatchChange() {
+  const sourceSelect = document.getElementById('moveSourceBatchSelect');
+  const val = sourceSelect ? sourceSelect.value : state.selectedMangaBatchId;
+  if (!val) return;
+
+  const qtyInput = document.getElementById('moveQuantityInput');
+  if (val === '__ALL__') {
+    const filtered = getMoveModalFilteredBatches();
+    const totalHeads = filtered.reduce((sum, b) => sum + Number(b.head_count || 0), 0);
+    state.selectedMangaBatchId = '__ALL__';
+    if (qtyInput) {
+      qtyInput.value = totalHeads || 1;
+      qtyInput.max = totalHeads || 1;
+      qtyInput.disabled = true;
+    }
+    if (window.updateMovePaddockPreview) window.updateMovePaddockPreview();
+    return;
+  }
+
+  state.selectedMangaBatchId = val;
+  const batch = (state.batches || []).find(b => b.id === val);
+  if (qtyInput && batch) {
+    qtyInput.disabled = false;
+    qtyInput.value = batch.head_count || 1;
+    qtyInput.max = batch.head_count || 1;
+  }
+
+  const destSelect = document.getElementById('moveDestinationPaddock');
+  if (destSelect && batch && destSelect.value === batch.paddock_id) {
+    const otherOption = Array.from(destSelect.options).find(opt => opt.value !== batch.paddock_id);
+    if (otherOption) destSelect.value = otherOption.value;
+  }
+
+  if (window.updateMovePaddockPreview) window.updateMovePaddockPreview();
+}
+
+export function openMovePaddock(batchId) {
+  const allActive = (state.batches || []).filter(b => Number(b.head_count) > 0);
+  const batch = allActive.find(b => b.id === batchId);
+  const samePaddockBatches = batch
+    ? allActive.filter(b => b.paddock_id === batch.paddock_id)
+    : allActive;
+
+  populateMoveCategoryAndBatchSelectors(samePaddockBatches.length > 0 ? samePaddockBatches : allActive, batchId);
+  onMoveSourceBatchChange();
+
   const modal = document.getElementById('movePaddockModal');
   if (modal) {
     modal.classList.remove('hidden');
@@ -361,13 +767,29 @@ export function openMovePaddock(batchId) {
 }
 
 export function openMovePaddockFor(paddockId, switchTabCallback) {
-  const batch = (state.batches || []).find(b => b.paddock_id === paddockId);
-  if (batch) {
-    openMovePaddock(batch.id);
-  } else {
-    showToast('Elige qué lote deseas mudar a este potrero', 'success');
-    if (typeof switchTabCallback === 'function') switchTabCallback('hacienda');
+  const activeInPaddock = (state.batches || []).filter(b => b.paddock_id === paddockId && Number(b.head_count) > 0);
+  if (activeInPaddock.length > 0) {
+    populateMoveCategoryAndBatchSelectors(activeInPaddock, activeInPaddock[0].id);
+    onMoveSourceBatchChange();
+    const modal = document.getElementById('movePaddockModal');
+    if (modal) modal.classList.remove('hidden');
+    return;
   }
+
+  const allActive = (state.batches || []).filter(b => Number(b.head_count) > 0);
+  if (allActive.length === 0) {
+    showToast('No hay lotes activos para ingresar a este potrero', 'warning');
+    if (typeof switchTabCallback === 'function') switchTabCallback('hacienda');
+    return;
+  }
+
+  populateMoveCategoryAndBatchSelectors(allActive, allActive[0].id);
+  const destSelect = document.getElementById('moveDestinationPaddock');
+  if (destSelect) destSelect.value = paddockId;
+  onMoveSourceBatchChange();
+
+  const modal = document.getElementById('movePaddockModal');
+  if (modal) modal.classList.remove('hidden');
 }
 
 // ==================== CALENDARIO Y SEMÁFORO DE TAREAS ====================

@@ -4,6 +4,16 @@ import { batchesApi } from '../api.js';
 import { showToast, closeModal, hapticFeedback } from '../utils/helpers.js';
 import { sounds } from '../utils/sound.js';
 import { executeWithOfflineFallback } from '../utils/offlineQueue.js';
+import {
+  populateMangaBatchSelect,
+  populateMoveCategoryAndBatchSelectors,
+  getMoveModalFilteredBatches
+} from './paddocks.js';
+
+export function onMangaCategoryFilterChange() {
+  populateMangaBatchSelect();
+  onMangaBatchChange();
+}
 
 export function initMangaInputListeners() {
   const input = document.getElementById('mangaQuantityInput');
@@ -162,8 +172,13 @@ export function confirmMangaDeath(refreshCallback) {
 
 export function openMovePaddockModal() {
   const qty = getSelectedQty();
+  const active = (state.batches || []).filter(b => Number(b.head_count) > 0);
+  populateMoveCategoryAndBatchSelectors(active, state.selectedMangaBatchId);
   const qtyInput = document.getElementById('moveQuantityInput');
-  if (qtyInput) qtyInput.value = qty;
+  if (qtyInput) {
+    qtyInput.disabled = false;
+    qtyInput.value = qty;
+  }
   const modal = document.getElementById('movePaddockModal');
   if (modal) modal.classList.remove('hidden');
   updateMovePaddockPreview();
@@ -171,6 +186,7 @@ export function openMovePaddockModal() {
 
 export function updateMovePaddockPreview() {
   const destId = document.getElementById('moveDestinationPaddock')?.value;
+  const sourceVal = document.getElementById('moveSourceBatchSelect')?.value || state.selectedMangaBatchId;
   const qty = parseInt(document.getElementById('moveQuantityInput')?.value, 10) || 0;
   const previewBox = document.getElementById('movePaddockLoadPreview');
   const previewTitle = document.getElementById('movePreviewTitle');
@@ -178,7 +194,7 @@ export function updateMovePaddockPreview() {
   if (!previewBox || !destId) return;
 
   const destPaddock = (state.paddocks || []).find(p => p.id === destId);
-  const currentBatch = (state.batches || []).find(b => b.id === state.selectedMangaBatchId);
+  const summaryDest = (state.summary && state.summary.paddocks || []).find(p => p.id === destId) || destPaddock;
 
   if (!destPaddock) {
     previewBox.classList.add('hidden');
@@ -187,13 +203,31 @@ export function updateMovePaddockPreview() {
 
   previewBox.classList.remove('hidden');
   const destHa = destPaddock.hectares || 1;
-  const avgWeight = (currentBatch && currentBatch.average_weight_kg > 0) ? currentBatch.average_weight_kg : 380;
-  const movedWeight = qty * avgWeight;
+  let movedHeads = qty;
+  let movedWeight = 0;
+
+  if (sourceVal === '__ALL__') {
+    const movingBatches = getMoveModalFilteredBatches().filter(b => b.paddock_id !== destId);
+    movedHeads = movingBatches.reduce((sum, b) => sum + Number(b.head_count || 0), 0);
+    movedWeight = movingBatches.reduce((sum, b) => {
+      const w = b.average_weight_kg > 0 ? b.average_weight_kg : 380;
+      return sum + (Number(b.head_count || 0) * w);
+    }, 0);
+  } else {
+    const currentBatch = (state.batches || []).find(b => b.id === sourceVal);
+    const avgWeight = (currentBatch && currentBatch.average_weight_kg > 0) ? currentBatch.average_weight_kg : 380;
+    movedWeight = qty * avgWeight;
+  }
+
   const movedEv = movedWeight / 400.0;
-  const currentDestWeight = destPaddock.total_weight_kg || 0;
+  const currentDestWeight = summaryDest.total_weight_kg || 0;
   const newDestWeight = currentDestWeight + movedWeight;
   const newDestEv = newDestWeight / 400.0;
   const newDestEvHa = newDestEv / destHa;
+
+  const destBreakdown = (summaryDest.categories_breakdown && summaryDest.categories_breakdown.length > 0)
+    ? summaryDest.categories_breakdown.map(c => `${c.category_name} (${c.heads})`).join(', ')
+    : ((state.batches || []).filter(b => b.paddock_id === destId && Number(b.head_count) > 0).map(b => `${b.category_name || b.name} (${b.head_count})`).join(', ') || 'Potrero libre');
 
   let semaforo = '🟢 Carga Óptima';
   let semaforoColor = 'text-emerald-800 font-bold';
@@ -208,27 +242,69 @@ export function updateMovePaddockPreview() {
   if (previewTitle) previewTitle.textContent = `Impacto forrajero en ${destPaddock.name} (${destHa} ha):`;
   if (previewDesc) {
     previewDesc.innerHTML = `
-      Se trasladarán <strong>${qty} cabezas</strong> (~${Math.round(movedWeight).toLocaleString()} kg = ${movedEv.toFixed(1)} EV).<br>
-      Carga actual: <strong>${(destPaddock.stocking_ev_ha || 0).toFixed(2)} EV/ha</strong> ➔ Carga resultante: <strong class="${semaforoColor}">${newDestEvHa.toFixed(2)} EV/ha (${semaforo})</strong>.
+      Se trasladarán <strong>${movedHeads} cabezas</strong> (~${Math.round(movedWeight).toLocaleString()} kg = ${movedEv.toFixed(1)} EV).<br>
+      En destino ya hay: <strong>${destBreakdown}</strong>.<br>
+      Carga actual: <strong>${(summaryDest.stocking_ev_ha || 0).toFixed(2)} EV/ha</strong> ➔ Carga resultante: <strong class="${semaforoColor}">${newDestEvHa.toFixed(2)} EV/ha (${semaforo})</strong>.
     `;
   }
 }
 
 export async function confirmMovePaddock(refreshCallback) {
   const destPaddockId = document.getElementById('moveDestinationPaddock')?.value;
+  const sourceVal = document.getElementById('moveSourceBatchSelect')?.value || state.selectedMangaBatchId;
   const qty = parseInt(document.getElementById('moveQuantityInput')?.value, 10);
 
-  if (!qty || qty <= 0) {
-    showToast('Ingresa una cantidad válida', 'error');
+  if (!destPaddockId) {
+    showToast('Selecciona un potrero de destino', 'error');
     return;
   }
 
   try {
+    if (sourceVal === '__ALL__') {
+      const batchesToMove = getMoveModalFilteredBatches().filter(b => b.paddock_id !== destPaddockId);
+      if (batchesToMove.length === 0) {
+        showToast('Todos los lotes seleccionados ya están en ese potrero', 'warning');
+        return;
+      }
+      let totalMoved = 0;
+      let offlineQueued = false;
+      for (const b of batchesToMove) {
+        const res = await executeWithOfflineFallback({
+          endpoint: '/api/batches/move',
+          method: 'POST',
+          body: {
+            batch_id: b.id,
+            movement_type: 'traslado_potrero',
+            quantity: Number(b.head_count),
+            destination_paddock_id: destPaddockId
+          },
+          label: `Traslado ${b.name} (${b.head_count} cab)`
+        });
+        totalMoved += Number(b.head_count);
+        if (res && res.offlineQueued) offlineQueued = true;
+      }
+      closeModal('movePaddockModal');
+      sounds.playPositiveChime();
+      sounds.speak(`Mudadas ${totalMoved} cabezas`);
+      if (offlineQueued) {
+        showToast(`Sin señal: traslado de ${totalMoved} cab guardado en cola offline`, 'warning');
+      } else {
+        showToast(`Se mudaron ${batchesToMove.length} lotes (${totalMoved} cabezas) correctamente`, 'success');
+        if (typeof refreshCallback === 'function') refreshCallback();
+      }
+      return;
+    }
+
+    if (!qty || qty <= 0) {
+      showToast('Ingresa una cantidad válida', 'error');
+      return;
+    }
+
     const res = await executeWithOfflineFallback({
       endpoint: '/api/batches/move',
       method: 'POST',
       body: {
-        batch_id: state.selectedMangaBatchId,
+        batch_id: sourceVal,
         movement_type: 'traslado_potrero',
         quantity: qty,
         destination_paddock_id: destPaddockId
